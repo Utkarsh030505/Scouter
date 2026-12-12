@@ -4,6 +4,15 @@ All notable changes to Talent Market Scout are documented by build phase.
 
 ## [Unreleased]
 
+### Phase 4b — Brief quality, formatting, evidence accuracy, and config alignment
+- Added pure display formatters (`src/scout/domain/formatting.py`) and updated `build_write_brief_messages` + `render.py` so neither the LLM prompt JSON nor rendered Markdown prints raw decimals/floats (`0.3137` -> `31%`, `9.3` -> `9 days`, INR as `₹12.75 lakh (INR 1,275,000)`, other currencies with thousand separators, clean non-additive query labels `"Data Analyst: 213; Business Analyst: 506 (keyword matches in the last 30 days, upper bound, do not add them together)"`).
+- Updated `demand.py` and `skills.py` to preserve most common original employer spellings (`Eurofins GSC IT DC`) + `distinct_employers`, keep raw casing on unknown skills (`DAX`), collapse single-mention skills into `"N other skills mentioned once"` while listing `>= 2` posting skills with `"5 of 35 (14%)"` shares.
+- Moved the posting citations table out of `brief.md` into sidecar `evidence.md` (`render_evidence_markdown` + `runner.write_brief_outputs`), added a one-line pointer in `brief.md`, and eliminated duplicate `Skills Caveat` and query match lines in Run Notes.
+- Matched `evidence` sets to claims (`pay_disclosure` and `salary_range` -> disclosed postings; `skills_top` -> postings mentioning `skills_named`; `volume`/`employers`/`recency` -> relevant postings), required `InsightDraft.skills_named` on `skills_top` (`postings_behind = min` named count, separate `base_sample_size`), and enforced `LEAD_SKILL_MIN_POSTINGS=3` (`thin evidence` note when `< 3` qualify).
+- Tightened `ANALYSE_BATCH_SYSTEM_PROMPT` relevance criteria for adjacent titles, enriched `WRITE_BRIEF_SYSTEM_PROMPT` (`summary` sample context, 5–6 plain insights, `>= 2`-signal `outlook_reason` enforced in `_validate_draft`), and aligned all `THINKING_*` defaults to `"medium"` in `src/scout/config.py` and `.env.example`.
+- Expanded offline unit/graph tests to `73` passing tests and verified `Data Analyst, Bangalore` replay (`relevant=35/95`, `calls=6, repair_retries=0`, `0` grounding warnings, `0` Adzuna live calls, concise 59-line `brief.md` + `evidence.md`).
+- Updated `README.md`, `ARCHITECTURE.md`, `TESTING.md`, and `TRADEOFFS.md` (`T-37`–`T-41`, updating `T-21`, `T-31`, `T-35`, `T-36`).
+
 ### Phase 4 — Structured brief, grounding, render, and insufficient-data result
 - Completed Step 0 replay-cache reliability fix: removed `JOBS_CACHE` env gating from `.env.example`, `src/scout/config.py`, `src/scout/infra/jobs/adzuna.py`, and `cli.py` so `--jobs-mode live` always writes to `.cache/adzuna/`; added offline always-writes-cache test and re-recorded 2 clear `in` sample files (`6/17` live calls used, `unique=95` verified twice in replay).
 - Added volume honesty and title normalization (`DemandStats.total_matches_by_query`, `total_matches_label="keyword matches, upper bound"`, and normalized `top_titles` top 5) in `src/scout/domain/schemas.py`, `src/scout/domain/analytics/demand.py`, `src/scout/agent/tools.py`, and `src/scout/agent/nodes/execute_tool_calls.py`.

@@ -1,15 +1,15 @@
 # Architecture
 
-> **Status:** Phase 4 complete (HITL intake, fetch/broadening loop, `Send` parallel batch analysis, deterministic analytics, structured brief assembly with grounding/fallback, `insufficient_data` path, and deterministic JSON/Markdown outputs).
+> **Status:** Phase 4b complete (HITL intake, fetch/broadening loop, `Send` parallel batch analysis at `medium` thinking, deterministic analytics + display formatting, client-ready `brief.md` + `evidence.md`, and `insufficient_data` path).
 
 ## Layering
 
 Dependencies point strictly inward:
 
-- `src/scout/domain/`: Pydantic v2 schemas (`HiringRequest`, `IntakeResult`, `QAPair`, `SearchPlan`, `Posting`, `PostingAnalysis`, `BatchAnalysis`, `MarketStats`, `BriefDraft`, `InsightDraft`, `MarketBrief`, `Insight`, `SalaryBand`, `Recommendations`, `HiringOutlook`, `RunNotes`, `EvidencePosting`, `TitleCount`) and pure deterministic analytics (`domain/analytics/`: `demand.py`, `salary.py`, `skills.py`, `confidence.py`, `skill_aliases.json`) — zero I/O and zero LangGraph imports.
+- `src/scout/domain/`: Pydantic v2 schemas (`HiringRequest`, `IntakeResult`, `QAPair`, `SearchPlan`, `Posting`, `PostingAnalysis`, `BatchAnalysis`, `MarketStats`, `BriefDraft`, `InsightDraft`, `MarketBrief`, `Insight`, `SalaryBand`, `Recommendations`, `HiringOutlook`, `RunNotes`, `EvidencePosting`, `TitleCount`) and pure deterministic analytics (`domain/formatting.py`, `domain/analytics/`: `demand.py`, `salary.py`, `skills.py`, `confidence.py`, `skill_aliases.json`) — zero I/O and zero LangGraph imports.
 - `src/scout/infra/`: Configuration (`config.py`), `LLMGateway` (`structured`, `tool_call`), and `JobsProvider` implementations (`AdzunaProvider`, `FixtureProvider`, `AdzunaDiskCache`, `AdzunaCallBudget`).
 - `src/scout/agent/`: LangGraph `StateGraph` (`graph.py`), `ScoutState` + `merge_dedupe` + `merge_dicts` (`state.py`), prompts (`prompts.py`), `@tool search_jobs` (`tools.py`), pure routing (`routing.py`), and node modules (`nodes/`).
-- `src/scout/render.py` & `src/scout/runner.py`: Deterministic Markdown brief rendering and thread/output orchestration (`brief.json`, `brief.md`, `questions.md`).
+- `src/scout/render.py` & `src/scout/runner.py`: Deterministic Markdown renderers (`brief.md`, `evidence.md`) and thread/output orchestration (`brief.json`, `brief.md`, `evidence.md`, `questions.md`).
 - Adapters (`cli.py`, and `app.py` in Phase 6): Presentation only; delegates execution to `scout.runner`.
 
 ## Final Graph Diagram
@@ -29,7 +29,7 @@ flowchart TD
     broaden --> fetch_agent
     route_after_assess -- "relevant >= 30, or attempts == 2 & relevant >= 5" --> plan_batches
     route_after_assess -- "attempts == 2 & relevant < 5" --> insufficient
-    plan_batches -- "Send x N batches (max_concurrency=3)" --> analyse_batch["analyse_batch (Send worker, thinking=minimal)"]
+    plan_batches -- "Send x N batches (max_concurrency=3)" --> analyse_batch["analyse_batch (Send worker, thinking=medium)"]
     plan_batches -- "0 batches" --> compute_stats
     analyse_batch -- "fan-in via add" --> compute_stats
     compute_stats --> write_brief["write_brief (BriefDraft + Python assembly + fallback)"]
@@ -78,7 +78,7 @@ flowchart TD
 | `assess` | Python | Counts title-token overlap (`relevant_prefilter_count`). |
 | `broaden` | Python | 2-rung broadening ladder (days/variants, then strip seniority/`what_or`/location+distance). |
 | `plan_batches` | Python | Sorts newest first, caps at `MAX_POSTINGS_ANALYSED=300`, chunks into `BATCH_SIZE=50` batches. |
-| `analyse_batch` | LLM (`Send` worker, `thinking=minimal`) | Classifies `relevant` and extracts `<= 12` concrete tools/skills per `<posting ref="Pn">`; marks omitted/failed refs unanalysed without crashing. |
-| `compute_stats` | Python (`domain/analytics/`) | Joins batch results back to `Posting.id`s, computes `DemandStats` (incl. `top_titles` & `total_matches_by_query`), `SalaryStats`, canonicalized once-per-posting `SkillCount`s, per-metric `postings_behind` + confidence tags, and capped `evidence` map (`<= 50` IDs/metric). |
-| `write_brief` | LLM (`structured(BriefDraft)`) + Python | Sends compact stats JSON + rubric (zero raw postings), repairs invalid `metric_key`/`suggested_title`, overwrites confidence/`postings_behind`/`SalaryBand`/`lead_skills` in Python, runs `check_numeric_grounding` warnings, falls back deterministically (`status="degraded"`) on failure/budget errors, and renders `brief_markdown`. |
+| `analyse_batch` | LLM (`Send` worker, `thinking=medium`) | Classifies `relevant` (requiring core work on adjacent titles) and extracts `<= 12` concrete tools/skills per `<posting ref="Pn">`; marks omitted/failed refs unanalysed without crashing. |
+| `compute_stats` | Python (`domain/analytics/`) | Joins batch results back to `Posting.id`s, computes `DemandStats` (original top-employer spellings, `distinct_employers`, `top_titles`, `total_matches_by_query`), `SalaryStats`, repeated skills (`>= 2`) + `singleton_skills_count` + raw unknown casing, per-metric `postings_behind` + confidence tags, and metric-matched `evidence` IDs (`<= 50`/metric). |
+| `write_brief` | LLM (`structured(BriefDraft)`) + Python | Sends float-free display stats JSON + rubric (zero raw postings), repairs invalid `metric_key`/`suggested_title`/`skills_named`/raw floats/one-signal `outlook_reason`, sets `skills_top` `postings_behind = min(named skill counts)` + `evidence["skills_top"]` + `lead_skills` (`>= LEAD_SKILL_MIN_POSTINGS`), runs grounding warnings, falls back deterministically on failure/budget errors, and renders `brief_markdown`. |
 | `insufficient` | Python (no LLM) | Sets `status="insufficient_data"` when `< 5` prefilter-relevant postings remain after 2 broadenings and outputs an honest `MarketBrief` + Markdown with widening suggestions. |

@@ -205,10 +205,10 @@ This log records significant architectural, operational, and scope decisions mad
 - **Cost / risk:** Requires mapping batch-local `P1..Pn` refs back to `Posting.id` in `compute_stats` and keeping schema structures aligned across nodes.
 - **Revisit if:** Never — deterministic analytics are a core non-negotiable invariant.
 
-### T-21 · One structured call per 50-posting batch (`MAX_POSTINGS_ANALYSED=300`, `minimal` thinking)
+### T-21 · One structured call per 50-posting batch (`MAX_POSTINGS_ANALYSED=300`)
 - **Phase:** 3
-- **Status:** Implemented
-- **Decision:** Sort deduplicated postings newest first, cap analysis at `MAX_POSTINGS_ANALYSED=300` (`BATCH_SIZE=50`, up to 6 batches), combine `relevant` + `skills` (`<= 12`) in one `BatchAnalysisResponse` call per batch, and default `THINKING_ANALYSE_BATCH="minimal"`.
+- **Status:** Superseded in part by `T-41` (thinking level raised from `"minimal"` to `"medium"`)
+- **Decision:** Sort deduplicated postings newest first, cap analysis at `MAX_POSTINGS_ANALYSED=300` (`BATCH_SIZE=50`, up to 6 batches), combine `relevant` + `skills` (`<= 12`) in one `BatchAnalysisResponse` call per batch, and initially default `THINKING_ANALYSE_BATCH="minimal"`.
 - **Alternatives:** Separate LLM calls for relevance vs skill extraction, smaller batches (10–20 postings), or `"medium"`/`"high"` thinking per batch.
 - **Why:** Combining relevance + skills in 50-posting batches keeps a 300-posting run at 6 LLM calls (within `MAX_LLM_CALLS_PER_RUN=20` and ~10k tokens/call under 250k TPM), while `"minimal"` thinking avoids reasoning-token latency on straightforward extraction. (Note: the local `.env` from Phase 0 overrode `THINKING_ANALYSE_BATCH=medium` in the Phase 3 replay check; defaults in `config.py` and `.env.example` are `"minimal"`.)
 - **Cost / risk:** Larger 50-posting prompts could exceed token comfort if snippets grow, and a failed batch drops up to 50 postings into `unanalysed`.
@@ -296,9 +296,9 @@ This log records significant architectural, operational, and scope decisions mad
 - **Revisit if:** Structured output conformance changes require tighter enum constraints in the prompt.
 
 ### T-31 · Explicit per-metric `postings_behind` (`n_behind`) definitions
-- **Phase:** 4
-- **Status:** Implemented
-- **Decision:** Standardize `postings_behind` in `compute_stats.py` by metric kind: `volume` and `employers` use relevant postings (`51`); `recency` uses dated relevant postings (`50`); proportion/share metrics (`pay_disclosure`, `skills_top`) use their base sample size (`51`); and `salary_range` uses disclosed salaries (`6`).
+- **Phase:** 4 (refined in 4b by `T-38`)
+- **Status:** Superseded in part by `T-38` (refined `skills_top` `n_behind` and evidence sets)
+- **Decision:** Standardize `postings_behind` in `compute_stats.py` by metric kind: `volume` and `employers` use relevant postings; `recency` uses dated relevant postings; `pay_disclosure` uses relevant sample size (while `T-38` aligns its `evidence` IDs to disclosed postings); `salary_range` uses disclosed salaries; and `T-38` sets each `skills_top` insight's `postings_behind` to the minimum count among its named skills with `base_sample_size` tracked separately.
 - **Alternatives:** Reporting `total_analysed` (`95`) or `postings_unique` across every metric uniformly.
 - **Why:** Assigning each metric its true denominator makes confidence tags transparent and defensible (e.g., `salary_range` stays `Low` at `6 postings behind` even when `volume` is `High` at `51 postings behind`).
 - **Cost / risk:** Readers see slightly different sample counts across insights (`51` vs `50` vs `6`), explained directly in each insight's metadata line.
@@ -333,7 +333,7 @@ This log records significant architectural, operational, and scope decisions mad
 
 ### T-35 · Deterministic Markdown renderer (`render.py`), evidence appendix, and `--out` layout
 - **Phase:** 4
-- **Status:** Implemented
+- **Status:** Superseded in part by `T-37` (`Evidence Appendix` table moved out of `brief.md` into `evidence.md`)
 - **Decision:** Render `MarketBrief` to Markdown via pure deterministic Python (`render_brief_markdown` in `src/scout/render.py`) and persist `brief.json` (with `evidence` posting IDs per metric and compact `EvidencePosting` appendix of `id`, `title`, `company`, `url`), `brief.md`, and optional `questions.md` into `outputs/<UTC YYYYMMDD_HHMMSS>/` (or `--out`), keeping `outputs/` git-ignored except `samples/`.
 - **Alternatives:** Asking the LLM to format Markdown or embedding full 500-character descriptions in `brief.json`.
 - **Why:** Deterministic rendering guarantees every section (`Summary`, `Key Insights`, `Recommendations`, `Hiring Outlook`, `Market Metrics`, `Run Notes & Caveats`, `Evidence Map`, `Evidence Appendix`) matches `brief.json` byte-for-fact without hallucinated markdown formatting.
@@ -342,9 +342,54 @@ This log records significant architectural, operational, and scope decisions mad
 
 ### T-36 · Per-node thinking-level evidence across Phases 0–4
 - **Phase:** 4
-- **Status:** Implemented
+- **Status:** Superseded by `T-41` (`THINKING_*` defaults aligned to `"medium"` everywhere)
 - **Decision:** Maintain explicit per-node `thinking_level` configuration (`THINKING_ANALYSE_BATCH="minimal"`, all other LLM nodes `"medium"`) in `config.py`/`.env.example`, and record runtime evidence across Phases 1–4.
 - **Alternatives:** Global uniform thinking level across all nodes or `"high"` reasoning throughout.
 - **Why:** End-to-end Phase 4 replay (`Data Analyst, Bangalore`, running all 5 LLM nodes at `"medium"` per local `.env` override) completed cleanly in `40.7s` wall-clock time (`48.87s` process time) with **`calls=6, repair_retries=0`** (`1` intake, `1` plan_search, `1` fetch_agent, `2` analyse_batch, `1` write_brief), `0` grounding warnings, and consistent clean outputs across both `"minimal"` and `"medium"` batch configurations. Under the 12 RPM client-side rate limiter (`0.2` RPS), call spacing (`~5s` per outbound call) dominates runtime more than `"minimal"` vs `"medium"` thinking latency on small runs, while `"minimal"` remains the recommended default for high-batch (`6`-batch) runs.
 - **Cost / risk:** Overriding `THINKING_ANALYSE_BATCH=medium` adds slight per-batch token overhead on 300-posting runs.
 - **Revisit if:** Gemini TPM/RPM limits change or `minimal` causes extraction misses on complex multi-role postings.
+
+### T-37 · Float-free LLM/Markdown display strings (`formatting.py`) and `evidence.md` sidecar
+- **Phase:** 4b
+- **Status:** Implemented (supersedes appendix placement in `T-35`)
+- **Decision:** Isolate all display formatting into pure functions (`src/scout/domain/formatting.py`), feed Gemini only float-free `display` strings and integers in `build_write_brief_messages` (never `0.3714`, `9.3`, or `1275000.0`), render INR as `₹X lakh (INR full)` and other currencies with thousand separators, render percentages/days as integers, preserve most-common original employer spellings (`Eurofins GSC IT DC`) + `distinct_employers`, keep raw non-alias skill casing (`DAX`), collapse `< 2`-posting skills into `"N other skills mentioned once"`, format query totals with explicit `"do not add them together"` framing, and move the full citation table from `brief.md` into sidecar `evidence.md` (with `brief.md` linking to `evidence.md` and deduplicating Run Notes).
+- **Alternatives:** Passing raw float fields in the LLM prompt JSON and relying on prompt instructions alone to reformat numbers, and embedding a 50-row citations table inside `brief.md`.
+- **Why:** In Phase 4 replay, passing raw floats caused Gemini to quote `"0.3137"` and `"1275000.0"` verbatim while the 50-row appendix stretched `brief.md` to 130 lines. Hiding raw floats at the prompt boundary keeps `brief.md` client-readable in 59 lines (~1 page) and preserves both raw and display forms in `check_numeric_grounding` (0 warnings).
+- **Cost / risk:** `brief.json` stays the machine-precision source of floats while human-facing `brief.md` displays rounded integers and lakhs.
+- **Revisit if:** Downstream automation parses formatted numbers strictly out of Markdown instead of reading `brief.json`.
+
+### T-38 · Named-skill `postings_behind` (`n_behind`) and claim-matched evidence sets
+- **Phase:** 4b
+- **Status:** Implemented (refines `T-31`)
+- **Decision:** Add `skills_named` to `InsightDraft`/`Insight` and `base_sample_size` to `Insight`. Require `skills_top` insights to name canonical skills present in `stats.top_skills`, set `postings_behind = min(n_postings for s in skills_named)` (e.g., `3` for `["SQL", "Python"]` -> `Low`), derive confidence from that minimum (capped at `Medium`), display skill shares as `"5 of 35 (14%)"`, set `evidence["pay_disclosure"]` and `evidence["salary_range"]` strictly to disclosed-pay postings (`3` IDs), set `evidence["skills_top"]` to the exact postings mentioning `skills_named` (`5` IDs), and keep `volume`/`employers`/`recency` mapped to relevant postings (`35`).
+- **Alternatives:** Setting `skills_top` `postings_behind` and evidence from the union of all extracted skills (`10` IDs / `51 behind`).
+- **Why:** Previously `skills_top` showed `51 postings behind` and `Medium` confidence alongside only `10` evidence IDs even when cited skills appeared in only `3` postings. Grounding `n_behind` and `evidence["skills_top"]` on the specific named skills makes confidence honest (`Low | 3 of 35 postings`) and `evidence.md` 1:1 with claims.
+- **Cost / risk:** Mentioning one rare repeated skill alongside a common skill lowers the whole insight's `postings_behind` to the rarer skill's count.
+- **Revisit if:** Per-skill sub-bullets with independent confidence tags replace combined `skills_top` insights.
+
+### T-39 · Evidence threshold for `lead_skills` (`LEAD_SKILL_MIN_POSTINGS=3`) without padding
+- **Phase:** 4b
+- **Status:** Implemented
+- **Decision:** Add `lead_skill_min_postings: int = 3` in `Settings` and `.env.example`, populate `Recommendations.lead_skills` exclusively with skills meeting `n_postings >= 3`, and set an explicit `"Thin evidence"` note in `lead_skills_note`, `brief.md`, and the prompt JSON whenever fewer than 3 skills qualify rather than padding with `1`–`2` posting skills.
+- **Alternatives:** Always taking the top 5 skills regardless of frequency (`SQL`, `Python`, `Power BI=2`, `Power Query=2`, `Apache Spark=1`).
+- **Why:** Recommending single-mention snippet skills overstates weak evidence; Bangalore replay (`SQL=5`, `Python=3`, `Power BI=2`, `Power Query=2`) cleanly surfaced `["SQL", "Python"]` plus explicit thin-evidence disclosure instead of padding weak signals.
+- **Cost / risk:** Small samples (`35`–`50` truncated snippets) will frequently show `"Thin evidence"` until full descriptions or more pages are fetched.
+- **Revisit if:** Full job descriptions replace truncated snippets after API activation or when `max_api_calls_per_run` increases.
+
+### T-40 · Tightened adjacent-title relevance prompt, richer summary/insights, and multi-stat `outlook_reason`
+- **Phase:** 4b
+- **Status:** Implemented
+- **Decision:** Tighten `ANALYSE_BATCH_SYSTEM_PROMPT` so adjacent titles (`"Business Analyst"`, `"Clinical Data Analyst"`, etc.) count as relevant only when the snippet demonstrates mainly core data-analysis work; guide `WRITE_BRIEF_SYSTEM_PROMPT` to write a client-ready 2–3 sentence summary and 5–6 plain insights covering query context, pay disclosure implications, `distinct_employers` fragmentation, pay/recency, and skills; and enforce `count_distinct_stat_signals(outlook_reason) >= 2` in `_validate_draft`. Explicitly record that **LLM batch relevance classification is somewhat lenient and sample/snippet-dependent across runs**.
+- **Alternatives:** Keeping broad adjacent-title acceptance or accepting one-stat outlook rationales (`"With 31% in the last 7 days"`).
+- **Why:** Tightening adjacent-title filtering removed ~16 loosely related ads in the Bangalore replay (`relevant` shifted from `51` to `35`, changing disclosed INR pay from `6` to `3 -> Insufficient disclosed pay data`), demonstrating firsthand that inclusion boundaries and 500-char snippet wording affect downstream sample size across runs. Requiring >= 2 distinct stats prevents single-number hiring verdicts.
+- **Cost / risk:** Borderline analyst roles with minimal snippets may swing near the `n_disclosed=5` boundary between runs unless more pages are fetched.
+- **Revisit if:** Deterministic title-plus-keyword pre-filters or full job descriptions become available.
+
+### T-41 · Unified `"medium"` thinking level across every LLM node (`config.py` & `.env.example`)
+- **Phase:** 4b
+- **Status:** Implemented (supersedes `"minimal"` batch default in `T-21` and `T-36`)
+- **Decision:** Set all five `THINKING_*` defaults (`THINKING_INTAKE`, `THINKING_PLAN_SEARCH`, `THINKING_FETCH_AGENT`, `THINKING_ANALYSE_BATCH`, `THINKING_WRITE_BRIEF`) explicitly to `"medium"` in `src/scout/config.py` and `.env.example` as the owner's deliberate configuration choice.
+- **Alternatives:** Keeping `THINKING_ANALYSE_BATCH="minimal"` while overriding it to `"medium"` in `.env`.
+- **Why:** Leaving `minimal` in `config.py` while `.env` ran `medium` caused documentation/config drift; moreover, nuanced adjacent-title relevance classification (`T-40`) benefits from `"medium"` reasoning while costing negligible extra wall-clock time under the 12 RPM client-side rate limiter (`41.1s` pipeline duration, `calls=6, repair_retries=0`, `0` grounding warnings in Phase 4b replay).
+- **Cost / risk:** Slightly higher reasoning-token consumption on 6-batch (`300`-posting) runs.
+- **Revisit if:** Token budgets tighten or 300-posting throughput latency requires downgrading `THINKING_ANALYSE_BATCH` to `"low"`.

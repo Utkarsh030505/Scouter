@@ -2,7 +2,7 @@
 
 A human-in-the-loop LangGraph agent that turns a hiring request (role, location, optional details) into an evidence-backed market brief (JSON and Markdown).
 
-> **Status:** Phase 4 complete (end-to-end HITL pipeline from intake through analytics, structured brief assembly, grounding, fallback, and `brief.json` / `brief.md` output).
+> **Status:** Phase 4b complete (client-ready 1–2 page `brief.md`, `evidence.md` sidecar, display-only formatting with zero raw decimals, multi-stat outlook, evidence-matched `skills_top` confidence, and unified `medium` thinking defaults).
 
 ## Setup
 
@@ -16,8 +16,8 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 2. Copy `.env.example` to `.env` and set your API keys:
    - `GEMINI_API_KEY` (Google AI Studio key; default model `gemini-3.5-flash-lite`)
    - `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` (Adzuna Jobs API)
-   - Explicit per-node thinking levels (`THINKING_ANALYSE_BATCH=minimal`; `THINKING_INTAKE`, `THINKING_PLAN_SEARCH`, `THINKING_FETCH_AGENT`, `THINKING_WRITE_BRIEF` default to `medium`).
-   - Batch controls: `MAX_POSTINGS_ANALYSED=300`, `MAX_CONCURRENCY=3`.
+   - Explicit per-node thinking levels (`THINKING_INTAKE`, `THINKING_PLAN_SEARCH`, `THINKING_FETCH_AGENT`, `THINKING_ANALYSE_BATCH`, `THINKING_WRITE_BRIEF` all default to `medium`).
+   - Batch and brief controls: `MAX_POSTINGS_ANALYSED=300`, `MAX_CONCURRENCY=3`, `LEAD_SKILL_MIN_POSTINGS=3`.
 
 > [!WARNING]
 > **Adzuna 25-call pending-activation cap:** While the Adzuna key is pending activation, `config.py` and `.env.example` default to `JOBS_MODE=replay`, `MAX_API_CALLS_PER_RUN=4`, `API_CALLS_PER_ATTEMPT=2,1,1`, `ADZUNA_CALL_CAP=17` (preserving 8 calls for live demo), and `ADZUNA_PROVIDER_RETRIES=0`. Keep `JOBS_MODE=replay` during development and testing so recorded `.cache/adzuna/` responses are reused without spending live calls. Whenever `--jobs-mode live` is run, responses are automatically written to `.cache/adzuna/` for subsequent replay.
@@ -49,7 +49,8 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 - `--out PATH`: Write outputs into `PATH` instead of `outputs/<YYYYMMDD_HHMMSS>/` (git-ignored except `samples/`).
 - **Written files:**
   - `brief.json`: Validated `MarketBrief` JSON (`model_dump_json(indent=2)`) including `stats`, `run_notes`, per-metric `evidence` posting IDs, and `evidence_appendix` (`id`, `title`, `company`, `url`).
-  - `brief.md`: Deterministically rendered Markdown brief with Summary, Key Insights (metric key, confidence, `postings_behind`), Recommendations, Hiring Outlook, Market Metrics, Run Notes & Caveats, Evidence Map, and Evidence Appendix.
+  - `brief.md`: Compact 1–2 page deterministically rendered Markdown brief with formatted display values (INR lakhs with bracketed full INR, integer percentages/days, original employer spellings, repeated skills + singleton collapse, no inline appendix table, and pointer to `evidence.md`).
+  - `evidence.md`: Sidecar Markdown appendix containing the per-metric `evidence` ID lists and full `Posting Citations` table.
   - `questions.md`: Written when clarification questions were asked during the run.
 
 ### Lint & Tests (Offline by Default)
