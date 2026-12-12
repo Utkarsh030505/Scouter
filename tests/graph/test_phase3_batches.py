@@ -13,7 +13,9 @@ from scout.agent.graph import GraphDeps, build_graph
 from scout.config import Settings, ThinkingLevel
 from scout.domain.schemas import (
     BatchAnalysisResponse,
+    BriefDraft,
     HiringRequest,
+    InsightDraft,
     IntakeResult,
     PostingAnalysis,
     SearchPlan,
@@ -92,6 +94,16 @@ class ScriptedPhase3LLMGateway:
             if self._inject_unknown_ref:
                 items.append(PostingAnalysis(ref="P999", relevant=True, skills=["Rust"]))
             return BatchAnalysisResponse(items=items)
+        if schema is BriefDraft:
+            return BriefDraft(
+                summary="Market analysis completed from batch stats.",
+                insights=[
+                    InsightDraft(metric_key="volume", statement="Relevant postings analysed."),
+                ],
+                suggested_title="Data Analyst",
+                outlook="Competitive",
+                outlook_reason="Active hiring observed.",
+            )
         raise AssertionError(f"Unexpected schema {schema}")
 
     def tool_call(

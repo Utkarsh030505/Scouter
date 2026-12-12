@@ -137,7 +137,6 @@ def test_adzuna_provider_redacts_secrets_and_handles_429(tmp_path: Path) -> None
         app_id="my_secret_id",
         app_key="my_super_secret_key",
         mode="live",
-        use_cache=False,
     )
     with respx.mock() as mock:
         mock.get("https://api.adzuna.com/v1/api/jobs/in/search/1").mock(
@@ -157,6 +156,30 @@ def test_adzuna_provider_redacts_secrets_and_handles_429(tmp_path: Path) -> None
             provider.search(country="in", what="Data Analyst", where="Bangalore")
         assert "my_secret_id" not in str(err.value)
         assert "my_super_secret_key" not in str(err.value)
+
+
+def test_live_mode_writes_cache_regardless_of_jobs_cache_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sample = json.loads(Path("tests/fixtures/adzuna_in_sample.json").read_text(encoding="utf-8"))
+    monkeypatch.setenv("JOBS_CACHE", "0")
+    settings = Settings(_env_file=None, jobs_mode="live", cache_dir=tmp_path)
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=sample))
+
+    provider = AdzunaProvider(
+        app_id="fake_id",
+        app_key="fake_key",
+        mode=settings.jobs_mode,
+        disk_cache=AdzunaDiskCache(settings.cache_dir),
+        call_budget=AdzunaCallBudget(settings.cache_dir, settings.adzuna_call_cap),
+        transport=transport,
+    )
+    res = provider.search(country="in", what="Data Analyst", where="Bangalore", max_days_old=30)
+    assert not res.replayed_from_cache
+    assert len(res.postings) == 6
+    cached_files = list((tmp_path / "adzuna").glob("in_p1_*.json"))
+    assert len(cached_files) == 1
+    assert cached_files[0].stat().st_size > 0
 
 
 def test_route_after_intake_branches() -> None:

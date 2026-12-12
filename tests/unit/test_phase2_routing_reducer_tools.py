@@ -198,7 +198,6 @@ def test_adzuna_provider_retries_on_500_timeout_and_fails_on_invalid_json() -> N
         app_key="key",
         mode="live",
         retries=2,
-        use_cache=False,
     )
 
     with respx.mock() as mock:
@@ -258,7 +257,6 @@ def test_replay_fallback_serves_each_cached_page_at_most_once(tmp_path: Path) ->
         app_id="",
         app_key="",
         mode="replay",
-        use_cache=True,
         disk_cache=cache,
     )
     ctx = ToolRuntimeContext(expected_country="in", max_api_calls=4)

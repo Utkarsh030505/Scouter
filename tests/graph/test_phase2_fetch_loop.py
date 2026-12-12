@@ -12,7 +12,9 @@ from scout.agent.graph import GraphDeps, build_graph
 from scout.config import Settings, ThinkingLevel
 from scout.domain.schemas import (
     BatchAnalysisResponse,
+    BriefDraft,
     HiringRequest,
+    InsightDraft,
     IntakeResult,
     PostingAnalysis,
     SearchPlan,
@@ -55,6 +57,25 @@ class ScriptedPhase2LLMGateway:
             refs = re.findall(r'<posting ref="(P\d+)">', str(messages[-1].content))
             return BatchAnalysisResponse(
                 items=[PostingAnalysis(ref=r, relevant=True, skills=["SQL"]) for r in refs]
+            )
+        if schema is BriefDraft:
+            import ast
+            import re
+
+            m = re.search(
+                r"Allowed suggested_title options \(pick verbatim\): (\[.*?\])",
+                str(messages[-1].content),
+            )
+            titles = ast.literal_eval(m.group(1)) if m else ["Data Analyst"]
+            picked = titles[0] if titles else "Data Analyst"
+            return BriefDraft(
+                summary="Analysed relevant postings in Bangalore.",
+                insights=[
+                    InsightDraft(metric_key="volume", statement="Relevant volume observed."),
+                ],
+                suggested_title=picked,
+                outlook="Competitive",
+                outlook_reason="Recent postings show active demand.",
             )
         raise AssertionError(f"Unexpected schema {schema}")
 
@@ -313,7 +334,9 @@ def test_graph_partial_tool_error_still_completes() -> None:
     assert "rate_limited" in res.state["fetch_errors"][0]
 
 
-def test_cli_prints_compact_node_progress_and_fetch_summary(monkeypatch, capsys) -> None:
+def test_cli_prints_compact_node_progress_and_fetch_summary(
+    monkeypatch, capsys, tmp_path
+) -> None:
     import cli
 
     postings = generate_synthetic_postings(total=35, relevant_count=35)
@@ -334,7 +357,7 @@ def test_cli_prints_compact_node_progress_and_fetch_summary(monkeypatch, capsys)
         cli, "_build_default_graph", lambda *, offline, jobs_mode=None: (settings, graph)
     )
 
-    rc = cli.main(["Data Analyst, Bangalore", "--offline"])
+    rc = cli.main(["Data Analyst, Bangalore", "--offline", "--out", str(tmp_path)])
     out = capsys.readouterr().out
     assert rc == 0
     assert "[intake]" in out
@@ -345,6 +368,8 @@ def test_cli_prints_compact_node_progress_and_fetch_summary(monkeypatch, capsys)
     assert "[plan_batches]" in out
     assert "[analyse_batch]" in out
     assert "[compute_stats]" in out
-    assert "=== Scout Stats Summary" in out
-    assert "unique=35" in out
+    assert "[write_brief]" in out
+    assert "=== Scout Brief Complete" in out
+    assert (tmp_path / "brief.json").exists()
+    assert (tmp_path / "brief.md").exists()
 

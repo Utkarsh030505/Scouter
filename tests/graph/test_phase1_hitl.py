@@ -12,7 +12,9 @@ from scout.agent.graph import GraphDeps, build_graph
 from scout.config import Settings, ThinkingLevel
 from scout.domain.schemas import (
     BatchAnalysisResponse,
+    BriefDraft,
     HiringRequest,
+    InsightDraft,
     IntakeResult,
     PostingAnalysis,
     SearchPlan,
@@ -50,6 +52,17 @@ class FakeIntakeLLMGateway:
             refs = re.findall(r'<posting ref="(P\d+)">', str(messages[-1].content))
             return BatchAnalysisResponse(
                 items=[PostingAnalysis(ref=r, relevant=True, skills=["SQL"]) for r in refs]
+            )
+        if schema is BriefDraft:
+            return BriefDraft(
+                summary="35 relevant postings analysed with SQL demand.",
+                insights=[
+                    InsightDraft(metric_key="volume", statement="35 relevant postings."),
+                    InsightDraft(metric_key="skills_top", statement="SQL appears in 35."),
+                ],
+                suggested_title="Data Analyst",
+                outlook="Competitive",
+                outlook_reason="35 relevant postings with SQL required.",
             )
         raise AssertionError(f"Unexpected schema {schema}")
 
@@ -191,7 +204,7 @@ def test_vague_answers_hit_round_cap_and_proceed_with_note() -> None:
     assert any("round limit" in note.lower() for note in r3.state["run_notes"])
 
 
-def test_cli_loops_on_interrupts(monkeypatch, capsys) -> None:
+def test_cli_loops_on_interrupts(monkeypatch, capsys, tmp_path) -> None:
     import cli
 
     settings = Settings(_env_file=None)
@@ -221,10 +234,11 @@ def test_cli_loops_on_interrupts(monkeypatch, capsys) -> None:
     answers = iter(["Data Engineer in Austin"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
 
-    rc = cli.main(["Engineer, Texas", "--offline"])
+    rc = cli.main(["Engineer, Texas", "--offline", "--out", str(tmp_path)])
     out = capsys.readouterr().out
     assert rc == 0
     assert "Clarifying questions (round 1):" in out
     assert "Data Engineer" in out
     assert "Austin, Texas" in out
+    assert (tmp_path / "questions.md").exists()
 
