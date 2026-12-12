@@ -2,7 +2,7 @@
 
 A human-in-the-loop LangGraph agent that turns a hiring request (role, location, optional details) into an evidence-backed market brief (JSON and Markdown).
 
-> **Status:** Phase 1 complete (HITL `StateGraph`, `LLMGateway`, `AdzunaProvider`/`FixtureProvider`, `runner.py`, and `cli.py`).
+> **Status:** Phase 2 complete (intake HITL loop, `plan_search`, bound `search_jobs` tool, `fetch_agent`, `execute_tool_calls` with `merge_dedupe`, `assess`, deterministic `broaden` ladder, and fetch summary / insufficient stubs).
 
 ## Setup
 
@@ -16,28 +16,37 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 2. Copy `.env.example` to `.env` and set your API keys:
    - `GEMINI_API_KEY` (Google AI Studio key; default model `gemini-3.5-flash-lite`)
    - `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` (Adzuna Jobs API)
-   - Key defaults in `config.py` and `.env.example`: explicit per-node thinking levels (`THINKING_*=medium`), pending-activation Adzuna protection (`MAX_API_CALLS_PER_RUN=4`, `ADZUNA_CALL_CAP=17`, `ADZUNA_PROVIDER_RETRIES=0`, `JOBS_MODE=replay`, `JOBS_CACHE=1`).
+   - Explicit per-node thinking levels (`THINKING_*=medium`).
+
+> [!WARNING]
+> **Adzuna 25-call pending-activation cap:** While the Adzuna key is pending activation, `config.py` and `.env.example` default to `JOBS_MODE=replay`, `JOBS_CACHE=1`, `MAX_API_CALLS_PER_RUN=4`, `API_CALLS_PER_ATTEMPT=2,1,1`, `ADZUNA_CALL_CAP=17` (preserving 8 calls for live demo), and `ADZUNA_PROVIDER_RETRIES=0`. Keep `JOBS_MODE=replay` during development and testing so recorded `.cache/adzuna/` responses are reused without spending live calls.
 
 ## Usage
 
-Run the Phase 1 CLI (uses Gemini for intake; passes `--offline` to select `FixtureProvider` for jobs):
+### CLI (`cli.py`)
 
 ```powershell
-# Clear request (runs straight through without pausing)
+# Default replay mode (uses Gemini + recorded .cache/adzuna/ responses; 0 live Adzuna calls)
+.\.venv\Scripts\python.exe cli.py "Data Analyst, Bangalore" --jobs-mode replay
+
+# Offline mode (uses Gemini + trimmed tests/fixtures/ via FixtureProvider)
 .\.venv\Scripts\python.exe cli.py "Data Analyst, Bangalore" --offline
 
 # Ambiguous request (pauses with clarifying questions, then resumes on the same thread)
 .\.venv\Scripts\python.exe cli.py "Engineer, Texas" --offline
+
+# Single controlled live Adzuna run (spends up to MAX_API_CALLS_PER_RUN=4 live calls and records them)
+.\.venv\Scripts\python.exe cli.py "Data Analyst, Bangalore" --jobs-mode live
 ```
 
-Phase 0 smoke scripts:
+### Phase 0 Smoke Scripts
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/smoke_llm.py
 .\.venv\Scripts\python.exe scripts/smoke_jobs.py
 ```
 
-Run lint and tests (offline by default):
+### Lint & Tests (Offline by Default)
 
 ```powershell
 .\.venv\Scripts\python.exe -m ruff check .

@@ -4,6 +4,15 @@ All notable changes to Talent Market Scout are documented by build phase.
 
 ## [Unreleased]
 
+### Phase 2 — Plan, tool calling, fetch, sufficiency loop
+- Added `API_CALLS_PER_ATTEMPT` (`2,1,1`) and `call_allotment_for_attempt` in `src/scout/config.py` and `.env.example`, and added `SearchPlan` schema in `src/scout/domain/schemas.py`.
+- Added `LLMGateway.tool_call` (`bind_tools`) in `src/scout/infra/llm_gateway.py`.
+- Implemented `merge_dedupe` state reducer (`id` + normalized `(title, company, location)`) and Phase 2 `ScoutState` fields in `src/scout/agent/state.py`.
+- Implemented `@tool(response_format="content_and_artifact") search_jobs` in `src/scout/agent/tools.py` with injected provider, argument clamping, `request.country_code` coercion, run-budget enforcement, and structured JSON error returns.
+- Implemented `plan_search`, single-turn `fetch_agent` (with deterministic fallback), `execute_tool_calls`, `assess`, 2-rung `broaden`, `route_after_assess`, and Phase 2 terminal stubs (`report_fetch_summary`, `insufficient`), plus node-level progress streaming in `runner.py` and `cli.py`.
+- Added synthetic test generator (`tests/fixtures/synthetic.py`), Phase 2 unit and offline graph tests (`tests/unit/test_phase2_routing_reducer_tools.py`, `tests/graph/test_phase2_fetch_loop.py`), and verified 1 live run (`Data Analyst, Bangalore`: 2 Adzuna calls -> 100 fetched, 92 unique, 50 relevant) + 1 replay run (`0` additional live calls).
+- Updated `ARCHITECTURE.md`, `README.md`, `TESTING.md`, full `SECURITY.md`, and `TRADEOFFS.md` (`T-12`–`T-18`).
+
 ### Phase 1 — Skeleton plus human-in-the-loop
 - Implemented core domain schemas (`HiringRequest`, `IntakeResult`, `QAPair`, `Posting`) in `src/scout/domain/schemas.py`.
 - Implemented `JobsProvider` Protocol, `AdzunaProvider`, `FixtureProvider`, and `AdzunaDiskCache`/`AdzunaCallBudget` in `src/scout/infra/jobs/`, plus trimmed `in`/`us` fixtures in `tests/fixtures/`.

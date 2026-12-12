@@ -123,3 +123,66 @@ This log records significant architectural, operational, and scope decisions mad
 - **Why:** `runner.py` isolates `__interrupt__` parsing and `thread_id` management so Phase 1 HITL can be verified immediately in the terminal and tests while keeping the Phase 6 UI thin and risk-free to cut if behind schedule.
 - **Cost / risk:** Interactive demos require terminal usage until Phase 6.
 - **Revisit if:** Phase 6 reaches UI build on schedule.
+
+### T-12 · Pending-activation `API_CALLS_PER_ATTEMPT="2,1,1"` allotment on Adzuna
+- **Phase:** 2
+- **Status:** Implemented
+- **Decision:** Keep Adzuna as the single jobs data source and partition the `MAX_API_CALLS_PER_RUN=4` budget across attempts via `API_CALLS_PER_ATTEMPT="2,1,1"` (2 calls on attempt 0, 1 on broadening rung 1, 1 on rung 2).
+- **Alternatives:** Allowing `fetch_agent` to spend all 4 calls on the initial attempt, or raising `MAX_API_CALLS_PER_RUN` before key activation.
+- **Why:** If attempt 0 spends all 4 calls on a niche query and still falls under 30 postings, `broaden` would have zero API budget left to re-query; `"2,1,1"` lets initial parallel calls collect up to 100 postings (enough for clear queries like `"Data Analyst, Bangalore"`, which hit 92 unique / 50 relevant in 2 calls) while preserving budget for both broadening rungs within the 25-call lifetime limit.
+- **Cost / risk:** Initial queries cap at 100 postings instead of 200 when no broadening occurs.
+- **Revisit if:** Adzuna activates the key (raise `MAX_API_CALLS_PER_RUN=12` and widen `API_CALLS_PER_ATTEMPT`, e.g. `"4,4,4"`).
+
+### T-13 · `content_and_artifact` tool split, single `fetch_agent` turn, and deterministic fallback
+- **Phase:** 2
+- **Status:** Implemented
+- **Decision:** Expose `search_jobs` as `@tool(response_format="content_and_artifact")` returning a one-line count/dedupe summary to the model and posting dicts as `artifact`, execute one `fetch_agent` tool-calling turn per attempt, and fall back to a deterministic first-variant page-1 call if the model returns no tool calls.
+- **Alternatives:** Running a multi-turn ReAct tool loop inside `fetch_agent` or returning full job descriptions in tool `content`.
+- **Why:** Returning full job text in `content` wastes Gemini TPM/RPD tokens and exposes `fetch_agent` to prompt injection, while a single turn per attempt keeps LLM call counts predictable (~1 call per attempt) and lets Python (`assess` + `broaden`) govern retries deterministically.
+- **Cost / risk:** `fetch_agent` cannot inspect partial page counts mid-attempt before issuing a second query; mitigated by emitting up to 2 parallel tool calls on attempt 0.
+- **Revisit if:** Complex multi-country or multi-facet queries require adaptive sequential tool planning.
+
+### T-14 · Explicit `medium` thinking level for `fetch_agent`
+- **Phase:** 2
+- **Status:** Implemented
+- **Decision:** Keep `thinking_fetch_agent="medium"` (explicitly configured in `Settings`, overriding `gemini-3.5-flash-lite`'s `minimal` profile default) for the tool-calling `fetch_agent` node.
+- **Alternatives:** Setting `thinking_fetch_agent="low"` or `"minimal"`.
+- **Why:** Choosing non-overlapping `what` variants and `page` numbers across parallel tool calls in a single turn benefits from medium reasoning; the Phase 2 live run confirmed `fetch_agent` emitted 2 clean parallel calls (`"Data Analyst"` and `"Business Data Analyst"`, page 1, `max_days_old=30`) on the first attempt with zero broadening needed.
+- **Cost / risk:** Slightly higher latency and reasoning token spend on `fetch_agent` calls compared to `"low"`.
+- **Revisit if:** Profiling shows `"low"` produces identical tool-call quality with meaningfully lower latency.
+
+### T-15 · Deterministic 2-rung `broaden` ladder and `30` / `5` sufficiency thresholds
+- **Phase:** 2
+- **Status:** Implemented
+- **Decision:** Enforce a deterministic 2-rung `broaden` ladder (Attempt 1: widen `max_days_old` and add title variants; Attempt 2: strip seniority terms, enable `what_or`, widen location + `distance=50`) and route in `route_after_assess` on `MIN_RELEVANT_POSTINGS=30` and `MIN_POSTINGS_FOR_BRIEF=5` (max 2 retries).
+- **Alternatives:** LLM-generated broadening queries or continuing with fewer than 5 postings.
+- **Why:** Deterministic broadening guarantees bounded retries (`<= 2`) and predictable query relaxation without spending extra LLM planning calls; 30 postings provides stable downstream distributions while `< 5` produces unreliable statistics.
+- **Cost / risk:** Rigid keyword/location rules may not fix domain-mismatched titles if `plan_search` missed synonyms.
+- **Revisit if:** Niche roles routinely fail despite 2 deterministic broadenings.
+
+### T-16 · Cheap title-token pre-filter in `assess` vs LLM relevance for routing
+- **Phase:** 2
+- **Status:** Implemented
+- **Decision:** Compute `relevant_prefilter_count` in `assess` deterministically by checking if a posting's title contains all alphanumeric tokens (plural trailing `s` stripped) of any `plan.title_variants` entry, reserving LLM relevance classification for Phase 3 batch analysis.
+- **Alternatives:** Calling the LLM inside `assess` to judge relevance before routing.
+- **Why:** Checking sufficiency via LLM before batch analysis would double batch LLM calls and burn Gemini's 15 RPM / 500 RPD budget; title-token overlap costs zero tokens and filters obvious noise immediately (in the live Bangalore run, 50 of 92 unique postings matched `assess` vs `>= 30` target).
+- **Cost / risk:** Can undercount relevant postings whose titles use unpredicted synonyms (false negatives triggering broadening) or overcount ambiguous titles until Phase 3 LLM filtering runs.
+- **Revisit if:** Title-token overlap causes frequent unnecessary broadenings on clear queries.
+
+### T-17 · Two-stage `merge_dedupe` state reducer (`id` then normalized `(title, company, location)`)
+- **Phase:** 2
+- **Status:** Implemented
+- **Decision:** Implement `merge_dedupe` in `state.py` to deduplicate postings by exact `id` first, then by lowercase alphanumeric-normalized `(title, company, location)` across tool calls and broadening rounds.
+- **Alternatives:** Deduplicating by `id` only or adding fuzzy string similarity (`rapidfuzz`).
+- **Why:** Multi-variant searches (`"Data Analyst"` + `"Business Data Analyst"`) frequently return overlapping or re-posted jobs with distinct Adzuna IDs (the Phase 2 live run dropped 8 duplicates across 100 fetched postings: `100 -> 92`), and deterministic normalized keys avoid fuzzy-library dependencies.
+- **Cost / risk:** Minor company-name formatting variations (e.g. `"Inc"` vs `"LLC"`) or distinct openings with missing company+location and identical titles can slip through or collide.
+- **Revisit if:** Duplicate noise materially skews top-employer or skill counts in Phase 3.
+
+### T-18 · Non-raising `search_jobs` tool with country coercion and pending-activation `retries=0`
+- **Phase:** 2
+- **Status:** Implemented
+- **Decision:** Make `search_jobs` validate/clamp arguments (`results_per_page <= 50`, `page >= 1`), coerce mismatched `country` back to `request.country_code` with a run note, catch all provider/budget errors into structured JSON error strings + empty artifacts, and keep `ADZUNA_PROVIDER_RETRIES=0` while the key is pending activation.
+- **Alternatives:** Raising exceptions on provider 429/5xx or allowing automatic retries on live Adzuna calls.
+- **Why:** Never raising inside `search_jobs` guarantees partial results from parallel tool calls still reach `assess`, country coercion prevents wasted Adzuna calls on hallucinated country codes, and disabling retries protects the 25-call lifetime quota until activation (while `tenacity` 5xx/timeout retries remain tested via `respx`).
+- **Cost / risk:** Transient 5xx/timeout failures during pending activation fail that single page without retrying.
+- **Revisit if:** Adzuna activates the key (enable `ADZUNA_PROVIDER_RETRIES=2` in `.env`).
