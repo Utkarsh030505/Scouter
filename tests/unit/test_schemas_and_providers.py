@@ -27,7 +27,8 @@ def test_config_explicit_thinking_levels_per_node() -> None:
         "analyse_batch",
         "write_brief",
     }
-    assert all(level in {"minimal", "low", "medium", "high"} for level in levels.values())
+    assert all(level == "medium" for level in levels.values())
+    assert settings.lead_skill_min_postings == 3
 
 
 @pytest.mark.parametrize(

@@ -55,14 +55,21 @@ class FakeIntakeLLMGateway:
             )
         if schema is BriefDraft:
             return BriefDraft(
-                summary="35 relevant postings analysed with SQL demand.",
+                summary=(
+                    "In a sample of 35 postings from the last 30 days, "
+                    "35 were true Data Analyst roles."
+                ),
                 insights=[
                     InsightDraft(metric_key="volume", statement="35 relevant postings."),
-                    InsightDraft(metric_key="skills_top", statement="SQL appears in 35."),
+                    InsightDraft(
+                        metric_key="skills_top",
+                        skills_named=["SQL"],
+                        statement="SQL appears in 35 of 35 postings.",
+                    ),
                 ],
                 suggested_title="Data Analyst",
                 outlook="Competitive",
-                outlook_reason="35 relevant postings with SQL required.",
+                outlook_reason="35 relevant postings across 35 employers with SQL demand.",
             )
         raise AssertionError(f"Unexpected schema {schema}")
 

@@ -35,11 +35,28 @@ def test_demand_stats_recency_and_top_10_employers() -> None:
     demand, evidence = compute_demand_stats(postings, total_analysed=20, now=now)
     assert demand.relevant_count == 15
     assert demand.total_analysed == 20
+    assert demand.distinct_employers == 12
     assert demand.median_age_days == 20.0
     assert demand.share_last_7_days == pytest.approx(6 / 15, abs=1e-4)
     assert demand.share_last_30_days == 1.0
     assert len(demand.top_employers) == 10
     assert len(evidence["volume"]) == 15
+    # Top employers use original casing (not lowercased normalized key)
+    assert any(emp.name.startswith("Company ") for emp in demand.top_employers)
+
+
+def test_employer_display_picks_most_common_original_spelling() -> None:
+    postings = [
+        Posting(id="E1", title="DA", company="Eurofins GSC IT DC"),
+        Posting(id="E2", title="DA", company="Eurofins GSC IT DC Pvt. Ltd."),
+        Posting(id="E3", title="DA", company="Eurofins GSC IT DC"),
+        Posting(id="E4", title="DA", company="Acme Services Private Limited"),
+    ]
+    demand, ev = compute_demand_stats(postings, total_analysed=4)
+    assert demand.distinct_employers == 2
+    assert demand.top_employers[0].name == "Eurofins GSC IT DC"
+    assert demand.top_employers[0].count == 3
+    assert set(ev["employers"]) == {"E1", "E2", "E3", "E4"}
 
 
 def test_salary_stats_median_quantiles_floor_tukey_and_exclusions() -> None:
@@ -120,6 +137,7 @@ def test_skill_canonicalization_and_once_per_posting_counting() -> None:
     assert canonicalize_skill("ml") == "Machine Learning"
     assert canonicalize_skill("MS Excel") == "Excel"
     assert canonicalize_skill("PowerBI") == "Power BI"
+    assert canonicalize_skill("DAX") == "DAX"
     assert canonicalize_skill("custom domain tool") == "Custom Domain Tool"
 
     postings = [
@@ -128,18 +146,29 @@ def test_skill_canonicalization_and_once_per_posting_counting() -> None:
         Posting(id="P3", title="DA"),
     ]
     raw_skills = {
-        "P1": ["postgres", "PostgreSQL", "psql", "MS Excel", "Excel"],
-        "P2": ["sql", "PowerBI", "ml"],
-        "P3": ["Power BI", "k8s"],
+        "P1": ["postgres", "PostgreSQL", "psql", "MS Excel", "Excel", "DAX"],
+        "P2": ["sql", "PowerBI", "ml", "dax"],
+        "P3": ["Power BI", "k8s", "DAX"],
     }
-    top_skills, ev = compute_skill_stats(postings, raw_skills)
+    singleton_out: list[int] = [0]
+    top_skills, ev = compute_skill_stats(
+        postings, raw_skills, singleton_count_out=singleton_out
+    )
     counts = {s.skill: (s.n_postings, s.share) for s in top_skills}
     # PostgreSQL mentioned 3 times in P1 -> must count ONCE
     assert counts["PostgreSQL"] == (1, pytest.approx(1 / 3, abs=1e-4))
     assert counts["Excel"] == (1, pytest.approx(1 / 3, abs=1e-4))
     assert counts["Power BI"] == (2, pytest.approx(2 / 3, abs=1e-4))
+    assert counts["DAX"] == (3, pytest.approx(1.0, abs=1e-4))
     assert counts["Kubernetes"] == (1, pytest.approx(1 / 3, abs=1e-4))
+    assert singleton_out == [5]
     assert ev == ["P1", "P2", "P3"]
+
+    repeated_only, _ = compute_skill_stats(
+        postings, raw_skills, min_postings=2, singleton_count_out=singleton_out
+    )
+    assert [s.skill for s in repeated_only] == ["DAX", "Power BI"]
+    assert singleton_out == [5]
 
 
 @pytest.mark.parametrize(
@@ -169,6 +198,7 @@ def test_analyse_batch_prompt_wraps_postings_in_delimiters() -> None:
     )
     msgs = build_analyse_batch_messages(req, [("P1", p1)])
     assert "UNTRUSTED DATA" in ANALYSE_BATCH_SYSTEM_PROMPT
+    assert "Adjacent or broader titles" in ANALYSE_BATCH_SYSTEM_PROMPT
     assert '<posting ref="P1">Title: Data Analyst | Company: Acme | Snippet:' in str(
         msgs[-1].content
     )

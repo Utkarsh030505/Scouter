@@ -96,13 +96,15 @@ class ScriptedPhase3LLMGateway:
             return BatchAnalysisResponse(items=items)
         if schema is BriefDraft:
             return BriefDraft(
-                summary="Market analysis completed from batch stats.",
+                summary="In a sample of 300 postings, 300 were true Data Analyst roles.",
                 insights=[
-                    InsightDraft(metric_key="volume", statement="Relevant postings analysed."),
+                    InsightDraft(metric_key="volume", statement="300 relevant postings analysed."),
                 ],
                 suggested_title="Data Analyst",
                 outlook="Competitive",
-                outlook_reason="Active hiring observed.",
+                outlook_reason=(
+                    "300 relevant postings across 10 employers with 100% posted within 30 days."
+                ),
             )
         raise AssertionError(f"Unexpected schema {schema}")
 
@@ -159,7 +161,7 @@ def test_340_postings_capped_to_300_six_batches_merged() -> None:
     assert stats.demand.total_analysed == 300
     assert stats.salary.currency == "INR"
     assert stats.confidence_by_metric["skills_top"] == "Medium"  # capped at Medium
-    assert all(lvl == "minimal" for lvl in llm.analyse_thinking_levels)
+    assert all(lvl == "medium" for lvl in llm.analyse_thinking_levels)
     assert any("Capped analysed postings at 300" in n for n in res.state["run_notes"])
     assert any("without FX conversion" in a for a in res.state["assumptions"])
 

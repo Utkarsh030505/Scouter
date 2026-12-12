@@ -75,7 +75,10 @@ class ScriptedPhase2LLMGateway:
                 ],
                 suggested_title=picked,
                 outlook="Competitive",
-                outlook_reason="Recent postings show active demand.",
+                outlook_reason=(
+                    "With 33% posted in the last 7 days and 100% within 30 days, "
+                    "employer demand is active."
+                ),
             )
         raise AssertionError(f"Unexpected schema {schema}")
 
