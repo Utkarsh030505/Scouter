@@ -1,0 +1,101 @@
+{
+  "count": 635,
+  "results": [
+    {
+      "id": "5955041425",
+      "title": "Data Analyst",
+      "company": {
+        "display_name": "Rentomojo"
+      },
+      "location": {
+        "display_name": "Bangalore, Karnataka"
+      },
+      "created": "2026-11-06T08:53:55Z",
+      "salary_min": 800000,
+      "salary_max": 1000000,
+      "salary_is_predicted": "0",
+      "description": "About the Role Data Analyst 2 to 5 years Full Time We are hiring a sharp, analytically rigorous Data Analyst who thrives at the intersection of data engineering, automation, and business storytelling. This is not a pure reporting role. You will architect automated data pipelines, build scalable reporting workflows, and bring a growth marketing mindset to every analysis. If you love turning messy data into clear decisions, this is your seat. Key Responsibilities SQL and Data Infrastructure Desig\u2026",
+      "redirect_url": "https://example.invalid/jobs/5955041425"
+    },
+    {
+      "id": "5918133861",
+      "title": "Data Analyst",
+      "company": {
+        "display_name": "GreedyGame"
+      },
+      "location": {
+        "display_name": "Bangalore, Karnataka"
+      },
+      "created": "2026-10-08T07:35:23Z",
+      "salary_min": 1200000,
+      "salary_max": 1600000,
+      "salary_is_predicted": "0",
+      "description": "About the Company Founded in 2013 by Arpit Jain (CEO), PubScale is a leading ad-tech company that drives app growth and monetization. We have built a sustainable, profitable business for over 7 years without chasing vanity metrics. Having completed our 0\u21921 journey, we are now scaling rapidly through our 1\u219210 phase. As a Google Publishing Partner, we serve 100M daily ad impressions and support 5,000 apps and games worldwide, delivering up to 75% revenue uplift. We are trusted by brands such as A\u2026",
+      "redirect_url": "https://example.invalid/jobs/5918133861"
+    },
+    {
+      "id": "5969568911",
+      "title": "Data Analyst",
+      "company": {
+        "display_name": "Eurofins GSC IT DC"
+      },
+      "location": {
+        "display_name": "Bangalore, Karnataka"
+      },
+      "created": "2026-11-18T06:48:50Z",
+      "salary_min": null,
+      "salary_max": null,
+      "salary_is_predicted": "0",
+      "description": "Job Description About Eurofins IT Solutions India Pvt Ltd Eurofins IT Solutions India Pvt Ltd (A CMMI Level 3 Company) is a 100% full owned subsidiary of Eurofins. This young captive centre located in Bangalore was established in 2012 to be the largest IT Solutions group within Eurofins to cater to all the internal IT business needs. The primary focus of the IT Solutions group is to develop the next generation LIMS (Lab Information Management System), customer portals, e-commerce solutions, ERP\u2026",
+      "redirect_url": "https://example.invalid/jobs/5969568911"
+    },
+    {
+      "id": "5983734064",
+      "title": "Data Analyst",
+      "company": {
+        "display_name": "Smiths Detection"
+      },
+      "location": {
+        "display_name": "Bangalore, Karnataka"
+      },
+      "created": "2026-12-01T07:05:49Z",
+      "salary_min": null,
+      "salary_max": null,
+      "salary_is_predicted": "0",
+      "description": "Job Description Duties: Power BI Development Develop interactive, user-friendly dashboards and reports in Power BI Build effective data models using DAX and Power Query Maintain version control and documentation of dashboards Maintain / Troubleshoot existing Power BI reports/dashboards and making necessary arrangements for data refresh as per required frequencies. SQL & Data Handling Write and optimize SQL queries for data extraction, transformation, and validation Perform data validation and q\u2026",
+      "redirect_url": "https://example.invalid/jobs/5983734064"
+    },
+    {
+      "id": "5146507084",
+      "title": "Data Analyst",
+      "company": {
+        "display_name": "Amicus Therapeutics"
+      },
+      "location": {
+        "display_name": "Bangalore, Karnataka"
+      },
+      "created": "2025-04-16T01:41:37Z",
+      "salary_min": null,
+      "salary_max": null,
+      "salary_is_predicted": "0",
+      "description": "Position Description Data Analyst Location: Remote/Bangalore Amicus Therapeutics is a global, patient-dedicated biotechnology company focused on discovering, developing and delivering high-quality medicines for people living with rare metabolic diseases. Position Summary Data analyst responsibilities include conducting full lifecycle analysis to include requirements, activities and design. Data analysts will develop analysis and reporting capabilities. They will also monitor performance and qua\u2026",
+      "redirect_url": "https://example.invalid/jobs/5146507084"
+    },
+    {
+      "id": "5744868780",
+      "title": "Data Analyst",
+      "company": {
+        "display_name": "Amicus India"
+      },
+      "location": {
+        "display_name": "Bangalore, Karnataka"
+      },
+      "created": "2026-05-30T02:27:15Z",
+      "salary_min": null,
+      "salary_max": null,
+      "salary_is_predicted": "0",
+      "description": "Data Analyst Location: Remote/Bangalore Amicus Therapeutics is a global, patient-dedicated biotechnology company focused on discovering, developing, and delivering high-quality medicines for people living with rare metabolic diseases. Position Summary Data analyst responsibilities include conducting full lifecycle analysis to include requirements, activities and design. Data analysts will develop analysis and reporting capabilities. They will also monitor performance and quality control plans t\u2026",
+      "redirect_url": "https://example.invalid/jobs/5744868780"
+    }
+  ]
+}

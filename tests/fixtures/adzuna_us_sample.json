@@ -1,0 +1,101 @@
+{
+  "count": 9173,
+  "results": [
+    {
+      "id": "5996272986",
+      "title": "Confluent - Staff Software Engineer - Infrastructure",
+      "company": {
+        "display_name": "IBM"
+      },
+      "location": {
+        "display_name": "Dallas, Texas"
+      },
+      "created": "2026-12-09T12:05:45Z",
+      "salary_min": 161000,
+      "salary_max": 299000,
+      "salary_is_predicted": "0",
+      "description": "Introduction At IBM Software, we transform client challenges into solutions. Building the world\u2019s leading AI-powered, cloud-native products that shape the future of business and society. Our legacy of innovation creates endless opportunities for IBMers to learn, grow, and make an impact on a global scale. Working in Software means joining a team fueled by curiosity and collaboration. You\u2019ll work with diverse technologies, partners, and industries to design, develop, and deliver solutions that p\u2026",
+      "redirect_url": "https://example.invalid/jobs/5996272986"
+    },
+    {
+      "id": "5996272974",
+      "title": "Confluent - Staff Software Engineer - Infrastructure",
+      "company": {
+        "display_name": "IBM"
+      },
+      "location": {
+        "display_name": "Austin, Travis County"
+      },
+      "created": "2026-12-09T12:05:45Z",
+      "salary_min": 161000,
+      "salary_max": 299000,
+      "salary_is_predicted": "0",
+      "description": "Introduction At IBM Software, we transform client challenges into solutions. Building the world\u2019s leading AI-powered, cloud-native products that shape the future of business and society. Our legacy of innovation creates endless opportunities for IBMers to learn, grow, and make an impact on a global scale. Working in Software means joining a team fueled by curiosity and collaboration. You\u2019ll work with diverse technologies, partners, and industries to design, develop, and deliver solutions that p\u2026",
+      "redirect_url": "https://example.invalid/jobs/5996272974"
+    },
+    {
+      "id": "5996272946",
+      "title": "Confluent Senior Software Engineer II, Secure Compute",
+      "company": {
+        "display_name": "IBM"
+      },
+      "location": {
+        "display_name": "Austin, Travis County"
+      },
+      "created": "2026-12-09T12:05:44Z",
+      "salary_min": 131000,
+      "salary_max": 245000,
+      "salary_is_predicted": "0",
+      "description": "Introduction At IBM Software, we transform client challenges into solutions. Building the world\u2019s leading AI-powered, cloud-native products that shape the future of business and society. Our legacy of innovation creates endless opportunities for IBMers to learn, grow, and make an impact on a global scale. Working in Software means joining a team fueled by curiosity and collaboration. You\u2019ll work with diverse technologies, partners, and industries to design, develop, and deliver solutions that p\u2026",
+      "redirect_url": "https://example.invalid/jobs/5996272946"
+    },
+    {
+      "id": "5982595935",
+      "title": "Mobile Software Engineer (part time work from home) - AI Trainer",
+      "company": {
+        "display_name": "DataAnnotation"
+      },
+      "location": {
+        "display_name": "Fort Worth, Tarrant County"
+      },
+      "created": "2026-11-29T07:06:13Z",
+      "salary_min": 79530.55,
+      "salary_max": 79530.55,
+      "salary_is_predicted": "1",
+      "description": "Job Description About the Role: \\n We are looking for existing software engineers and developers to help advance AI development. As a member of DataAnnotation's Software Engineering team, you'll be part of a growing community of over 100,000 professionals, including front-end, back-end, full-stack, machine learning, DevOps, and other software engineers who are driving real-world impact in AI development. \\n Our platform offers an engaging blend of flexibility and challenge. You'll work closely \u2026",
+      "redirect_url": "https://example.invalid/jobs/5982595935"
+    },
+    {
+      "id": "5981366475",
+      "title": "Mobile Software Engineer (part time work from home) - AI Trainer",
+      "company": {
+        "display_name": "DataAnnotation"
+      },
+      "location": {
+        "display_name": "Cedar Park, Williamson County"
+      },
+      "created": "2026-11-28T01:05:54Z",
+      "salary_min": 79457.39,
+      "salary_max": 79457.39,
+      "salary_is_predicted": "1",
+      "description": "Job Description About the Role: \\n We are looking for existing software engineers and developers to help advance AI development. As a member of DataAnnotation's Software Engineering team, you'll be part of a growing community of over 100,000 professionals, including front-end, back-end, full-stack, machine learning, DevOps, and other software engineers who are driving real-world impact in AI development. \\n Our platform offers an engaging blend of flexibility and challenge. You'll work closely \u2026",
+      "redirect_url": "https://example.invalid/jobs/5981366475"
+    },
+    {
+      "id": "5983092446",
+      "title": "Full Stack Software Engineer (part-time work from home) - AI Trainer",
+      "company": {
+        "display_name": "DataAnnotation"
+      },
+      "location": {
+        "display_name": "Georgetown, Williamson County"
+      },
+      "created": "2026-11-30T01:06:45Z",
+      "salary_min": 84059.09,
+      "salary_max": 84059.09,
+      "salary_is_predicted": "1",
+      "description": "Job Description About the Role: \\n We are looking for existing software engineers and developers to help advance AI development. As a member of DataAnnotation's Software Engineering team, you'll be part of a growing community of over 100,000 professionals, including front-end, back-end, full-stack, machine learning, DevOps, and other software engineers who are driving real-world impact in AI development. \\n Our platform offers an engaging blend of flexibility and challenge. You'll work closely \u2026",
+      "redirect_url": "https://example.invalid/jobs/5983092446"
+    }
+  ]
+}
