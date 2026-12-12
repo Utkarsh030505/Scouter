@@ -8,8 +8,9 @@
 *PROJECT_PLAN*.md
 *[Pp]roject_[Pp]lan*.md
 
-# Local caches (LLM call counter, optional Adzuna cache)
+# Local caches and generated run outputs
 .cache/
+outputs/
 
 # Python / tooling
 .venv/

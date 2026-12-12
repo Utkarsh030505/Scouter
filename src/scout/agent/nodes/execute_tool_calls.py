@@ -117,6 +117,7 @@ def make_execute_tool_calls_node(
             "api_calls_used": context.api_calls_used,
             "fetch_errors": errors,
             "executed_queries": executed_queries,
+            "total_matches_by_query": context.total_matches_by_query,
         }
         if run_notes:
             update["run_notes"] = run_notes

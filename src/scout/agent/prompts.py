@@ -4,7 +4,7 @@ from __future__ import annotations
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from scout.config import COUNTRY_CURRENCY
-from scout.domain.schemas import HiringRequest, Posting, QAPair, SearchPlan
+from scout.domain.schemas import HiringRequest, MarketStats, Posting, QAPair, SearchPlan
 
 SUPPORTED_COUNTRIES = ", ".join(sorted(COUNTRY_CURRENCY.keys()))
 
@@ -63,9 +63,33 @@ For each input posting ref (e.g., "P1".."P50"), return one PostingAnalysis item:
 1. `ref`: exact ref string from the <posting ref="..."> tag. Never invent or skip refs.
 2. `relevant`: true if the posting actually hires for the requested role (including close
    title equivalents); false if it is an unrelated role.
-3. `skills`: list up to 12 raw technical tools, languages, frameworks, platforms, or domain
-   skills explicitly mentioned in that posting's title or snippet. Leave empty [] if none
+3. `skills`: list up to 12 concrete technical tools, languages, libraries, platforms,
+   or specific methods (e.g., SQL, Python, Excel, Power BI, Tableau, Spark, AWS,
+   A/B Testing, Regression) explicitly mentioned in that posting's title or snippet.
+   Do NOT output broad domains or job categories like "AI", "Data Analytics",
+   "Data Science", "Business Intelligence", or "Automation". Leave empty [] if none
    are mentioned; never invent unmentioned skills."""
+
+
+WRITE_BRIEF_SYSTEM_PROMPT = """You are the senior talent market analyst for Talent Market Scout.
+Write a crisp, evidence-backed BriefDraft strictly from the provided MarketStats JSON.
+
+Strict grounding rules:
+1. Use ONLY numbers present in the MarketStats JSON. NEVER compute new averages,
+   totals, or ranges, and NEVER extrapolate market size from the sample.
+2. Summary: 2-3 concise sentences summarizing demand, pay (or pay insufficiency),
+   and concrete skill signals, naming uncertainty plainly where confidence is Low/Medium.
+3. Insights (3 to 6 items): each insight statement must cite stats from the JSON and
+   name one valid `metric_key` from the allowed keys list provided in the prompt.
+4. `suggested_title` MUST be chosen verbatim from `demand.top_titles` when non-empty.
+5. Focus on concrete tools, technologies, and methods (not broad labels like "AI" or
+   "Business Intelligence").
+6. Hiring outlook rubric:
+   - `Favourable`: demand modest or spread thin across employers, pay in line, postings aging.
+   - `Competitive`: many employers hiring the same profile, recent postings, pay/ad quality matter.
+   - `Hard to fill`: high recent demand or narrow/specialized skill demand, premium pay,
+     or few matching postings despite broadening.
+   `outlook_reason` must be one sentence citing at least one stat from the JSON."""
 
 
 def build_intake_messages(
@@ -170,5 +194,32 @@ def build_analyse_batch_messages(
         )
     return [
         SystemMessage(content=ANALYSE_BATCH_SYSTEM_PROMPT),
+        HumanMessage(content="\n".join(lines)),
+    ]
+
+
+def build_write_brief_messages(
+    request: HiringRequest,
+    stats: MarketStats,
+    *,
+    allowed_metric_keys: list[str],
+    allowed_titles: list[str],
+) -> list[SystemMessage | HumanMessage]:
+    """Construct compact JSON stats + rubric prompt for BriefDraft generation."""
+    stats_json = stats.model_dump_json(
+        exclude={"evidence"},
+        indent=2,
+    )
+    lines = [
+        f"Target role: {request.role}",
+        f"Target location: {request.location} (country={request.country_code or 'unknown'})",
+        f"Allowed metric_keys for insights: {allowed_metric_keys}",
+        f"Allowed suggested_title options (pick verbatim): {allowed_titles}",
+        "",
+        "Computed MarketStats JSON (sole source of numbers):",
+        stats_json,
+    ]
+    return [
+        SystemMessage(content=WRITE_BRIEF_SYSTEM_PROMPT),
         HumanMessage(content="\n".join(lines)),
     ]

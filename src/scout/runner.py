@@ -1,12 +1,16 @@
-"""Shared execution helpers for starting and resuming Scout runs."""
+"""Shared execution helpers for starting, resuming, and saving Scout runs."""
 from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from langgraph.types import Command
+
+from scout.domain.schemas import MarketBrief, QAPair
 
 NodeUpdateCallback = Callable[[str, dict[str, Any]], None]
 
@@ -108,6 +112,7 @@ def start_run(
         "postings": [],
         "fetch_errors": [],
         "executed_queries": [],
+        "total_matches_by_query": {},
         "batch_results": [],
         "run_notes": [],
     }
@@ -144,3 +149,40 @@ def resume_run(
         )
     raw_state = graph.invoke(cmd, config=config)
     return _to_run_result(thread_id, raw_state)
+
+
+def format_questions_markdown(qa_history: list[QAPair]) -> str:
+    """Render clarification Q&A pairs as Markdown for saved run artifacts."""
+    lines = ["# Clarifying Questions & Answers", ""]
+    for idx, pair in enumerate(qa_history, 1):
+        lines.append(f"## Question {idx}")
+        lines.append(f"- **Q:** {pair.question}")
+        lines.append(f"- **A:** {pair.answer}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def write_brief_outputs(state: dict[str, Any], out_dir: Path | None = None) -> Path:
+    """Write brief.json, brief.md, and questions.md (if paused) to `out_dir`."""
+    target_dir = out_dir or (
+        Path("outputs") / datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    )
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    brief = state.get("brief")
+    if isinstance(brief, MarketBrief):
+        (target_dir / "brief.json").write_text(
+            brief.model_dump_json(indent=2), encoding="utf-8"
+        )
+
+    markdown = state.get("brief_markdown")
+    if isinstance(markdown, str) and markdown.strip():
+        (target_dir / "brief.md").write_text(markdown, encoding="utf-8")
+
+    qa_history: list[QAPair] = list(state.get("qa_history") or [])
+    if qa_history:
+        (target_dir / "questions.md").write_text(
+            format_questions_markdown(qa_history), encoding="utf-8"
+        )
+
+    return target_dir

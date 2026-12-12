@@ -25,6 +25,7 @@ class ToolRuntimeContext:
     what_or: str | None = None
     distance: int | None = None
     run_notes: list[str] = field(default_factory=list)
+    total_matches_by_query: dict[str, int] = field(default_factory=dict)
 
 
 def make_search_jobs_tool(provider: JobsProvider, context: ToolRuntimeContext):
@@ -107,6 +108,8 @@ def make_search_jobs_tool(provider: JobsProvider, context: ToolRuntimeContext):
         merged = merge_dedupe(context.seen_postings, result.postings)
         new_after_dedupe = len(merged) - before_count
         context.seen_postings = merged
+        query_label = f"{what.strip()} | {where.strip()} | p{clamped_page}"
+        context.total_matches_by_query[query_label] = result.count
 
         parts = [
             f"page {clamped_page} (what={what.strip()!r}): {len(result.postings)} results "

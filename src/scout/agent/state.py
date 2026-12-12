@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessage
 from scout.domain.schemas import (
     BatchAnalysis,
     HiringRequest,
+    MarketBrief,
     MarketStats,
     Posting,
     QAPair,
@@ -55,6 +56,15 @@ def merge_dedupe(
     return merged
 
 
+def merge_dicts(
+    existing: dict[str, int] | None, new: dict[str, int] | None
+) -> dict[str, int]:
+    """State reducer that merges query -> total match count mappings."""
+    merged = dict(existing or {})
+    merged.update(new or {})
+    return merged
+
+
 class ScoutState(TypedDict, total=False):
     """Shared state passed across the Scout StateGraph."""
 
@@ -65,24 +75,27 @@ class ScoutState(TypedDict, total=False):
     questions: list[str]  # written by intake, read by clarify and runner/UI
     qa_history: Annotated[list[QAPair], add]  # appended by clarify, read by intake and run notes
     clarify_rounds: int  # initialized by runner, incremented by clarify, read by intake/routing
-    assumptions: Annotated[list[str], add]  # appended by intake/compute_stats, read by terminal/UI
+    assumptions: Annotated[list[str], add]  # appended by intake/compute_stats, read by brief/UI
 
     # --- planning and fetching ---
     plan: SearchPlan  # written by plan_search/broaden, read by fetch_agent/assess/broaden
     fetch_ai_message: AIMessage  # set per attempt by fetch_agent, read by execute_tool_calls
     postings: Annotated[list[Posting], merge_dedupe]  # merged by execute_tool_calls
-    raw_fetched_count: Annotated[int, add]  # incremented by execute_tool_calls, read by summary
+    raw_fetched_count: Annotated[int, add]  # incremented by execute_tool_calls, read by brief
     relevant_prefilter_count: int  # written by assess, read by route_after_assess/plan_batches
     fetch_attempts: int  # init by runner, incremented by broaden, read by routing/fetch_agent
     api_calls_used: int  # init by runner, updated by execute_tool_calls, read by fetch_agent
-    fetch_errors: Annotated[list[str], add]  # appended by execute_tool_calls, read by summary
+    fetch_errors: Annotated[list[str], add]  # appended by execute_tool_calls, read by brief
     executed_queries: Annotated[list[str], add]  # appended by execute_tool_calls, read by agent
+    total_matches_by_query: Annotated[dict[str, int], merge_dicts]  # query -> Adzuna count
 
     # --- analysis ---
-    batches: list[list[Posting]]  # written by plan_batches, read by route_batches and compute_stats
+    batches: list[list[Posting]]  # written by plan_batches, read by route_batches/compute_stats
     batch_results: Annotated[list[BatchAnalysis], add]  # fan-in from Send analyse_batch workers
-    stats: MarketStats  # written by compute_stats, read by report_stats/write_brief
+    stats: MarketStats  # written by compute_stats, read by write_brief
 
     # --- output & notes ---
+    brief: MarketBrief  # written by write_brief or insufficient, read by runner/CLI/UI
+    brief_markdown: str  # written by write_brief or insufficient, read by runner/CLI/UI
     status: Literal["ok", "degraded", "insufficient_data"]  # written by terminal node, read by UI
     run_notes: Annotated[list[str], add]  # appended by nodes, read by terminal node/UI

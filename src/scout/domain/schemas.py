@@ -19,6 +19,7 @@ MetricKey = Literal[
     "skills_top",
 ]
 ConfidenceLevel = Literal["Low", "Medium", "High"]
+OutlookRating = Literal["Favourable", "Competitive", "Hard to fill"]
 
 
 class HiringRequest(BaseModel):
@@ -115,6 +116,13 @@ class EmployerCount(BaseModel):
     count: int
 
 
+class TitleCount(BaseModel):
+    """Normalized job title paired with relevant posting count."""
+
+    title: str
+    count: int
+
+
 class DemandStats(BaseModel):
     """Deterministic demand and recency metrics over LLM-relevant postings."""
 
@@ -124,6 +132,9 @@ class DemandStats(BaseModel):
     share_last_7_days: float = 0.0
     share_last_30_days: float = 0.0
     top_employers: list[EmployerCount] = Field(default_factory=list)
+    top_titles: list[TitleCount] = Field(default_factory=list)
+    total_matches_by_query: dict[str, int] = Field(default_factory=dict)
+    total_matches_label: str = "keyword matches, upper bound"
 
 
 class SalaryStats(BaseModel):
@@ -162,3 +173,107 @@ class MarketStats(BaseModel):
     evidence: dict[MetricKey, list[str]] = Field(default_factory=dict)
     unanalysed_count: int = 0
     failed_batches: int = 0
+
+
+class InsightDraft(BaseModel):
+    """LLM-facing draft insight naming a stat metric key."""
+
+    statement: str
+    metric_key: MetricKey
+
+
+class BriefDraft(BaseModel):
+    """LLM-facing brief prose; Python overrides confidence, counts, and bands."""
+
+    summary: str
+    insights: list[InsightDraft] = Field(min_length=1, max_length=6)
+    suggested_title: str
+    outlook: OutlookRating
+    outlook_reason: str
+
+
+class Insight(BaseModel):
+    """Final grounded market insight with Python-computed confidence and sample size."""
+
+    statement: str
+    metric_key: MetricKey
+    confidence: ConfidenceLevel
+    postings_behind: int
+
+
+class SalaryBand(BaseModel):
+    """Rounded annual salary band in local currency (None when pay data is insufficient)."""
+
+    currency: str
+    period: Literal["annual"] = "annual"
+    p25: float
+    median: float
+    p75: float
+
+
+class Recommendations(BaseModel):
+    """Python-grounded title, salary band, and top skills recommendations."""
+
+    suggested_title: str
+    salary_band: SalaryBand | None = None
+    lead_skills: list[str] = Field(default_factory=list)
+
+
+class HiringOutlook(BaseModel):
+    """Hiring difficulty rating and stat-backed one-line rationale."""
+
+    rating: OutlookRating
+    reason: str
+
+
+class RunNotes(BaseModel):
+    """Transparent audit trail of clarifications, counts, caveats, and degradations."""
+
+    qa_history: list[QAPair] = Field(default_factory=list)
+    postings_fetched: int = 0
+    postings_unique: int = 0
+    postings_analysed: int = 0
+    postings_relevant: int = 0
+    unanalysed_count: int = 0
+    failed_batches: int = 0
+    fetch_attempts: int = 0
+    total_matches_by_query: dict[str, int] = Field(default_factory=dict)
+    total_matches_label: str = "keyword matches, upper bound"
+    predicted_salaries_excluded: int = 0
+    outliers_dropped: int = 0
+    assumptions: list[str] = Field(default_factory=list)
+    degradations: list[str] = Field(default_factory=list)
+    fetch_errors: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    outlook_caveat: str = (
+        "Outlook is based on demand-side signals only (no candidate supply data)."
+    )
+    snippet_caveat: str = (
+        "Skills were extracted from truncated ~500-character posting snippets (lower bound)."
+    )
+
+
+class EvidencePosting(BaseModel):
+    """Compact posting citation included in the JSON evidence appendix."""
+
+    id: str
+    title: str
+    company: str | None = None
+    url: str | None = None
+
+
+class MarketBrief(BaseModel):
+    """Final evidence-backed hiring market brief assembled in Python."""
+
+    role: str
+    location: str
+    country_code: str | None = None
+    status: Literal["ok", "degraded", "insufficient_data"]
+    summary: str
+    insights: list[Insight] = Field(default_factory=list)
+    recommendations: Recommendations
+    hiring_outlook: HiringOutlook
+    stats: MarketStats | None = None
+    run_notes: RunNotes
+    evidence: dict[MetricKey, list[str]] = Field(default_factory=dict)
+    evidence_appendix: list[EvidencePosting] = Field(default_factory=list)

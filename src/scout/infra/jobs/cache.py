@@ -113,12 +113,18 @@ class AdzunaDiskCache:
 
         target_what = (what or "").strip().lower()
         if target_what:
-            for resolved, record in candidates:
-                recorded_what = str(
-                    (record.get("query") or {}).get("what", "")
-                ).strip().lower()
-                if recorded_what == target_what:
-                    return record.get("response", record), resolved
+            target_tokens = set(target_what.split())
+
+            def _score(item: tuple[Path, dict[str, Any]]) -> tuple[int, int, float]:
+                resolved, record = item
+                rec_what = str((record.get("query") or {}).get("what", "")).strip().lower()
+                exact_match = 1 if rec_what == target_what else 0
+                overlap = len(target_tokens & set(rec_what.split())) if rec_what else 0
+                return (exact_match, overlap, resolved.stat().st_mtime)
+
+            candidates.sort(key=_score, reverse=True)
+        else:
+            candidates.sort(key=lambda item: item[0].stat().st_mtime, reverse=True)
 
         resolved, record = candidates[0]
         return record.get("response", record), resolved

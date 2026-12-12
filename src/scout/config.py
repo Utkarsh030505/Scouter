@@ -94,7 +94,6 @@ class Settings(BaseSettings):
     adzuna_call_cap: int = 17
     adzuna_provider_retries: int = 0
     jobs_mode: JobsMode = "replay"
-    jobs_cache: bool = True
 
     # --- Storage ---
     cache_dir: Path = Path(".cache")

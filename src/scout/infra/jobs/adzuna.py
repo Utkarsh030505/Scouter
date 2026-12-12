@@ -148,7 +148,6 @@ class AdzunaProvider:
         timeout_seconds: float = 15.0,
         retries: int = 0,
         mode: str = "replay",
-        use_cache: bool = True,
         disk_cache: AdzunaDiskCache | None = None,
         call_budget: AdzunaCallBudget | None = None,
         description_max_chars: int = 600,
@@ -160,7 +159,6 @@ class AdzunaProvider:
         self._timeout = timeout_seconds
         self._retries = max(0, retries)
         self._mode = mode
-        self._use_cache = use_cache
         self._cache = disk_cache
         self._budget = call_budget
         self._description_max_chars = description_max_chars
@@ -192,7 +190,7 @@ class AdzunaProvider:
             "distance": distance,
         }
 
-        if self._cache is not None and (self._use_cache or self._mode == "replay"):
+        if self._cache is not None:
             exact = self._cache.load_exact(cache_key_params)
             if exact is not None:
                 cached_payload, cache_path = exact

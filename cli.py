@@ -5,6 +5,7 @@ import argparse
 import logging
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 from scout.agent.graph import GraphDeps, build_graph, make_checkpointer
@@ -13,7 +14,7 @@ from scout.infra.jobs.adzuna import AdzunaProvider
 from scout.infra.jobs.cache import AdzunaCallBudget, AdzunaDiskCache
 from scout.infra.jobs.fixture import FixtureProvider
 from scout.infra.llm_gateway import BudgetExceeded, LLMGateway, LLMOutputError, LLMUnavailable
-from scout.runner import resume_run, start_run
+from scout.runner import resume_run, start_run, write_brief_outputs
 
 
 def _build_default_graph(*, offline: bool, jobs_mode: JobsMode | None = None):
@@ -35,7 +36,6 @@ def _build_default_graph(*, offline: bool, jobs_mode: JobsMode | None = None):
             timeout_seconds=settings.adzuna_timeout_seconds,
             retries=settings.adzuna_provider_retries,
             mode=settings.jobs_mode,
-            use_cache=True,
             disk_cache=AdzunaDiskCache(settings.cache_dir),
             call_budget=call_budget,
             description_max_chars=settings.description_max_chars,
@@ -100,83 +100,31 @@ def _print_node_progress(node_name: str, update: dict[str, Any]) -> None:
         stats = update.get("stats")
         rel = stats.demand.relevant_count if stats else "?"
         print(f"  [compute_stats] relevant={rel}")
-    elif node_name in ("report_stats", "insufficient"):
+    elif node_name in ("write_brief", "insufficient"):
         print(f"  [{node_name}] status={update.get('status', '?')}")
     else:
         print(f"  [{node_name}]")
 
 
-def _print_summary(state: dict[str, Any], *, elapsed_s: float) -> None:
-    req = state.get("request")
-    print(f"\n=== Scout Stats Summary ({elapsed_s:.1f}s) ===")
+def _print_summary(state: dict[str, Any], *, out_dir: Path, elapsed_s: float) -> None:
+    brief = state.get("brief")
+    print(f"\n=== Scout Brief Complete ({elapsed_s:.1f}s) ===")
     print(f"Status: {state.get('status', 'unknown')}")
-    if req is not None:
+    if brief is not None:
+        print(f"Target: {brief.role} — {brief.location}")
+        print(f"Suggested Title: {brief.recommendations.suggested_title}")
         print(
-            f"Resolved Request: role={req.role!r}, location={req.location!r}, "
-            f"country_code={req.country_code!r}, work_mode={req.work_mode!r}"
+            f"Outlook: {brief.hiring_outlook.rating} — {brief.hiring_outlook.reason}"
         )
-    print(
-        f"Fetch: fetched={state.get('raw_fetched_count', 0)}, "
-        f"unique={len(state.get('postings', []))}, "
-        f"prefilter_relevant={state.get('relevant_prefilter_count', 0)}, "
-        f"attempts={state.get('fetch_attempts', 0)}, "
-        f"calls_used={state.get('api_calls_used', 0)}, "
-        f"errors={len(state.get('fetch_errors', []))}"
-    )
-
-    stats = state.get("stats")
-    if stats is not None:
-        d = stats.demand
-        s = stats.salary
         print(
-            f"Demand: relevant={d.relevant_count}/{d.total_analysed}, "
-            f"unanalysed={stats.unanalysed_count}, failed_batches={stats.failed_batches}, "
-            f"median_age_days={d.median_age_days}, "
-            f"7d={d.share_last_7_days:.0%}, 30d={d.share_last_30_days:.0%}"
+            f"Insights: {len(brief.insights)} | "
+            f"Evidence postings: {len(brief.evidence_appendix)}"
         )
-        if d.top_employers:
-            emps = ", ".join(f"{e.name} ({e.count})" for e in d.top_employers[:5])
-            print(f"Top employers: {emps}")
-        if s.insufficient_pay_data:
-            print(
-                f"Salary ({s.currency} annual): insufficient pay data "
-                f"(disclosed={s.n_disclosed}, share={s.disclosure_share:.0%}, "
-                f"predicted_excluded={s.predicted_excluded}, outliers_dropped={s.outliers_dropped})"
-            )
-        else:
-            print(
-                f"Salary ({s.currency} annual): n_disclosed={s.n_disclosed} "
-                f"({s.disclosure_share:.0%}), median={s.median:,.0f}, "
-                f"P25={s.p25:,.0f}, P75={s.p75:,.0f}, "
-                f"predicted_excluded={s.predicted_excluded}, outliers_dropped={s.outliers_dropped}"
-            )
-        if stats.top_skills:
-            print("Top skills:")
-            for sk in stats.top_skills[:10]:
-                print(f"  - {sk.skill}: {sk.n_postings} ({sk.share:.0%})")
-        print(f"Confidence: {stats.confidence_by_metric}")
-
-    qa_history = state.get("qa_history") or []
-    if qa_history:
-        print("\nClarifications:")
-        for idx, pair in enumerate(qa_history, 1):
-            print(f"  {idx}. Q: {pair.question}")
-            print(f"     A: {pair.answer}")
-    assumptions = state.get("assumptions") or []
-    if assumptions:
-        print("\nAssumptions:")
-        for item in assumptions:
-            print(f"  - {item}")
-    errors = state.get("fetch_errors") or []
-    if errors:
-        print("\nFetch errors:")
-        for err in errors:
-            print(f"  - {err}")
-    run_notes = state.get("run_notes") or []
-    if run_notes:
-        print("\nRun notes:")
-        for note in run_notes:
-            print(f"  - {note}")
+        if brief.run_notes.degradations:
+            print("Degradations / Warnings:")
+            for deg in brief.run_notes.degradations:
+                print(f"  - {deg}")
+    print(f"Outputs saved to: {out_dir}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -197,6 +145,12 @@ def main(argv: list[str] | None = None) -> int:
         choices=["live", "replay"],
         default=None,
         help="Override JOBS_MODE for AdzunaProvider (default from .env/config).",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Directory to save brief.json, brief.md, and questions.md (default outputs/<ts>/).",
     )
     args = parser.parse_args(argv)
 
@@ -225,8 +179,7 @@ def main(argv: list[str] | None = None) -> int:
             mode_label = "fixture" if args.offline else settings.jobs_mode
             print(
                 f"Running Scout pipeline (jobs_mode={mode_label}, "
-                f"fetch_thinking={settings.thinking_fetch_agent}, "
-                f"analyse_thinking={settings.thinking_analyse_batch}, "
+                f"thinking={settings.thinking_by_node}, "
                 f"max_concurrency={max_concurrency})..."
             )
         else:
@@ -255,11 +208,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
+    out_dir = write_brief_outputs(result.state, args.out)
     elapsed_s = time.perf_counter() - started
-    _print_summary(result.state, elapsed_s=elapsed_s)
+    _print_summary(result.state, out_dir=out_dir, elapsed_s=elapsed_s)
     if gateway is not None:
         print(
-            f"\nLLM run stats: calls={gateway.calls_used}, "
+            f"LLM run stats: calls={gateway.calls_used}, "
             f"repair_retries={gateway.repair_retries}"
         )
     return 0

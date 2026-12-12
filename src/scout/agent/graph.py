@@ -20,7 +20,7 @@ from scout.agent.nodes.insufficient import insufficient
 from scout.agent.nodes.intake import make_intake_node
 from scout.agent.nodes.plan_batches import make_plan_batches_node
 from scout.agent.nodes.plan_search import make_plan_search_node
-from scout.agent.nodes.report_stats import report_stats
+from scout.agent.nodes.write_brief import make_write_brief_node
 from scout.agent.routing import route_after_assess, route_after_intake, route_batches
 from scout.agent.state import ScoutState
 from scout.config import Settings
@@ -46,14 +46,22 @@ def make_checkpointer() -> MemorySaver:
             ("scout.domain.schemas", "BatchAnalysis"),
             ("scout.domain.schemas", "DemandStats"),
             ("scout.domain.schemas", "EmployerCount"),
+            ("scout.domain.schemas", "EvidencePosting"),
+            ("scout.domain.schemas", "HiringOutlook"),
             ("scout.domain.schemas", "HiringRequest"),
+            ("scout.domain.schemas", "Insight"),
+            ("scout.domain.schemas", "MarketBrief"),
             ("scout.domain.schemas", "MarketStats"),
             ("scout.domain.schemas", "Posting"),
             ("scout.domain.schemas", "PostingAnalysis"),
             ("scout.domain.schemas", "QAPair"),
+            ("scout.domain.schemas", "Recommendations"),
+            ("scout.domain.schemas", "RunNotes"),
+            ("scout.domain.schemas", "SalaryBand"),
             ("scout.domain.schemas", "SalaryStats"),
             ("scout.domain.schemas", "SearchPlan"),
             ("scout.domain.schemas", "SkillCount"),
+            ("scout.domain.schemas", "TitleCount"),
         ]
     )
     return MemorySaver(serde=serde)
@@ -90,7 +98,7 @@ def build_graph(
         "analyse_batch", make_analyse_batch_node(deps.llm_gateway, deps.settings)
     )
     builder.add_node("compute_stats", make_compute_stats_node(deps.settings))
-    builder.add_node("report_stats", report_stats)
+    builder.add_node("write_brief", make_write_brief_node(deps.llm_gateway, deps.settings))
     builder.add_node("insufficient", insufficient)
 
     builder.add_edge(START, "intake")
@@ -127,8 +135,8 @@ def build_graph(
         ["analyse_batch", "compute_stats"],
     )
     builder.add_edge("analyse_batch", "compute_stats")
-    builder.add_edge("compute_stats", "report_stats")
-    builder.add_edge("report_stats", END)
+    builder.add_edge("compute_stats", "write_brief")
+    builder.add_edge("write_brief", END)
     builder.add_edge("insufficient", END)
 
     return builder.compile(checkpointer=checkpointer or make_checkpointer())

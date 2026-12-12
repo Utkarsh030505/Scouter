@@ -28,6 +28,7 @@ def make_compute_stats_node(settings: Settings):
             state.get("batch_results", []), key=lambda b: b.batch_id
         )
         all_unique_postings = list(state.get("postings", []))
+        total_matches_by_query = dict(state.get("total_matches_by_query", {}))
 
         by_batch_id: dict[int, BatchAnalysis] = {b.batch_id: b for b in batch_results}
 
@@ -63,7 +64,9 @@ def make_compute_stats_node(settings: Settings):
         floor = settings.salary_plausibility_floors.get(local_currency, 10_000.0)
 
         demand_stats, demand_ev = compute_demand_stats(
-            relevant_postings, total_analysed=total_batched
+            relevant_postings,
+            total_analysed=total_batched,
+            total_matches_by_query=total_matches_by_query,
         )
         salary_stats, salary_ev, salary_consistent = compute_salary_stats(
             relevant_postings,
@@ -77,44 +80,49 @@ def make_compute_stats_node(settings: Settings):
             relevant_postings, raw_skills_by_id, observed_variants=observed_variants
         )
 
-        lead_skill_count = top_skills[0].n_postings if top_skills else 0
         low_b = settings.confidence_low_below
         high_m = settings.confidence_high_min
+        n_relevant = demand_stats.relevant_count
+        n_dated = len(demand_ev["recency"])
 
+        # n_behind definitions:
+        # - volume & employers: relevant postings
+        # - recency, pay_disclosure, skills_top (share metrics): base sample size
+        # - salary_range: disclosed postings
+        postings_behind: dict[MetricKey, int] = {
+            "volume": n_relevant,
+            "recency": n_dated,
+            "employers": n_relevant,
+            "pay_disclosure": n_relevant,
+            "salary_range": salary_stats.n_disclosed,
+            "skills_top": n_relevant,
+        }
         confidence_by_metric: dict[MetricKey, ConfidenceLevel] = {
             "volume": compute_confidence(
-                demand_stats.relevant_count, low_below=low_b, high_min=high_m
+                postings_behind["volume"], low_below=low_b, high_min=high_m
             ),
             "recency": compute_confidence(
-                len(demand_ev["recency"]), low_below=low_b, high_min=high_m
+                postings_behind["recency"], low_below=low_b, high_min=high_m
             ),
             "employers": compute_confidence(
-                len(demand_ev["employers"]), low_below=low_b, high_min=high_m
+                postings_behind["employers"], low_below=low_b, high_min=high_m
             ),
             "pay_disclosure": compute_confidence(
-                demand_stats.relevant_count, low_below=low_b, high_min=high_m
+                postings_behind["pay_disclosure"], low_below=low_b, high_min=high_m
             ),
             "salary_range": compute_confidence(
-                salary_stats.n_disclosed,
+                postings_behind["salary_range"],
                 consistent=salary_consistent,
                 low_below=low_b,
                 high_min=high_m,
             ),
             # Skills come from ~500-char snippets only, so cap confidence at Medium.
             "skills_top": compute_confidence(
-                lead_skill_count,
+                postings_behind["skills_top"],
                 cap="Medium",
                 low_below=low_b,
                 high_min=high_m,
             ),
-        }
-        postings_behind: dict[MetricKey, int] = {
-            "volume": demand_stats.relevant_count,
-            "recency": len(demand_ev["recency"]),
-            "employers": len(demand_ev["employers"]),
-            "pay_disclosure": demand_stats.relevant_count,
-            "salary_range": salary_stats.n_disclosed,
-            "skills_top": lead_skill_count,
         }
         evidence: dict[MetricKey, list[str]] = {
             "volume": demand_ev["volume"][:50],
@@ -137,7 +145,7 @@ def make_compute_stats_node(settings: Settings):
         )
 
         run_notes = [
-            f"Postings analysed: {demand_stats.relevant_count} relevant of "
+            f"Postings analysed: {n_relevant} relevant of "
             f"{total_batched} batched ({len(all_unique_postings)} unique fetched; "
             f"unanalysed={unanalysed_count}).",
             "Skills caveat: extracted from truncated ~500-char snippets "
@@ -147,6 +155,11 @@ def make_compute_stats_node(settings: Settings):
             f"(below_floor={salary_stats.floor_dropped}, "
             f"tukey_3x_iqr={salary_stats.tukey_dropped}).",
         ]
+        if total_matches_by_query:
+            run_notes.append(
+                "Adzuna total matches (keyword matches, upper bound): "
+                + ", ".join(f"{k}={v}" for k, v in total_matches_by_query.items())
+            )
         if failed_batches > 0:
             run_notes.append(
                 f"Failed analysis batches: {failed_batches} "
