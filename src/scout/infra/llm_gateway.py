@@ -247,3 +247,27 @@ class LLMGateway:
             f"Failed to parse valid {schema.__name__} after {max_repairs} repair retries: "
             f"{last_error}"
         )
+
+    def tool_call(
+        self,
+        messages: Sequence[BaseMessage],
+        tools: Sequence[Any],
+        *,
+        thinking: ThinkingLevel,
+    ) -> AIMessage:
+        """Invoke the model bound to tools for a single tool-planning turn."""
+        conversation: list[BaseMessage] = list(messages)
+        if not conversation or not isinstance(conversation[-1], HumanMessage):
+            raise ValueError("LLM messages must end with a HumanMessage for Gemini.")
+        model = self._get_model(thinking)
+        bound = model.bind_tools(list(tools))
+        response = self._invoke_with_429_retries(
+            bound,
+            conversation,
+            label=f"tool_call[thinking={thinking}]",
+        )
+        if not isinstance(response, AIMessage):
+            raise LLMOutputError(
+                f"Expected AIMessage from tool_call, got {type(response).__name__}."
+            )
+        return response

@@ -6,16 +6,24 @@ from functools import partial
 from typing import Any
 
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 
+from scout.agent.nodes.assess import assess
+from scout.agent.nodes.broaden import broaden
 from scout.agent.nodes.clarify import clarify
+from scout.agent.nodes.execute_tool_calls import make_execute_tool_calls_node
+from scout.agent.nodes.fetch_agent import make_fetch_agent_node
+from scout.agent.nodes.insufficient import insufficient
 from scout.agent.nodes.intake import make_intake_node
-from scout.agent.nodes.plan_search import plan_search
-from scout.agent.nodes.report_request import report_request
-from scout.agent.routing import route_after_intake
+from scout.agent.nodes.plan_search import make_plan_search_node
+from scout.agent.nodes.report_fetch_summary import make_report_fetch_summary_node
+from scout.agent.routing import route_after_assess, route_after_intake
 from scout.agent.state import ScoutState
 from scout.config import Settings
 from scout.infra.jobs.base import JobsProvider
+from scout.infra.jobs.cache import AdzunaCallBudget
+from scout.infra.jobs.fixture import FixtureProvider
 
 
 @dataclass
@@ -25,6 +33,20 @@ class GraphDeps:
     settings: Settings
     llm_gateway: Any
     jobs_provider: JobsProvider | None = None
+    call_budget: AdzunaCallBudget | None = None
+
+
+def make_checkpointer() -> MemorySaver:
+    """Create a MemorySaver that explicitly registers domain Pydantic schema types."""
+    serde = JsonPlusSerializer(
+        allowed_msgpack_modules=[
+            ("scout.domain.schemas", "HiringRequest"),
+            ("scout.domain.schemas", "QAPair"),
+            ("scout.domain.schemas", "SearchPlan"),
+            ("scout.domain.schemas", "Posting"),
+        ]
+    )
+    return MemorySaver(serde=serde)
 
 
 def build_graph(
@@ -33,12 +55,30 @@ def build_graph(
     checkpointer: MemorySaver | None = None,
 ):
     """Build and compile the Talent Market Scout StateGraph."""
+    provider: JobsProvider = deps.jobs_provider or FixtureProvider(
+        description_max_chars=deps.settings.description_max_chars
+    )
     builder = StateGraph(ScoutState)
 
     builder.add_node("intake", make_intake_node(deps.llm_gateway, deps.settings))
     builder.add_node("clarify", clarify)
-    builder.add_node("plan_search", plan_search)
-    builder.add_node("report_request", report_request)
+    builder.add_node("plan_search", make_plan_search_node(deps.llm_gateway, deps.settings))
+    builder.add_node(
+        "fetch_agent",
+        make_fetch_agent_node(deps.llm_gateway, provider, deps.settings),
+    )
+    builder.add_node(
+        "execute_tool_calls",
+        make_execute_tool_calls_node(
+            provider, deps.settings, call_budget=deps.call_budget
+        ),
+    )
+    builder.add_node("assess", assess)
+    builder.add_node("broaden", broaden)
+    builder.add_node(
+        "plan_batches", make_report_fetch_summary_node(deps.settings)
+    )
+    builder.add_node("insufficient", insufficient)
 
     builder.add_edge(START, "intake")
     builder.add_conditional_edges(
@@ -50,7 +90,25 @@ def build_graph(
         },
     )
     builder.add_edge("clarify", "intake")
-    builder.add_edge("plan_search", "report_request")
-    builder.add_edge("report_request", END)
+    builder.add_edge("plan_search", "fetch_agent")
+    builder.add_edge("fetch_agent", "execute_tool_calls")
+    builder.add_edge("execute_tool_calls", "assess")
+    builder.add_conditional_edges(
+        "assess",
+        partial(
+            route_after_assess,
+            min_relevant_postings=deps.settings.min_relevant_postings,
+            min_postings_for_brief=deps.settings.min_postings_for_brief,
+            max_fetch_attempts=deps.settings.max_fetch_attempts,
+        ),
+        {
+            "plan_batches": "plan_batches",
+            "broaden": "broaden",
+            "insufficient": "insufficient",
+        },
+    )
+    builder.add_edge("broaden", "fetch_agent")
+    builder.add_edge("plan_batches", END)
+    builder.add_edge("insufficient", END)
 
-    return builder.compile(checkpointer=checkpointer or MemorySaver())
+    return builder.compile(checkpointer=checkpointer or make_checkpointer())

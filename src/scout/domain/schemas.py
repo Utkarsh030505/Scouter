@@ -38,6 +38,17 @@ class QAPair(BaseModel):
     answer: str
 
 
+class SearchPlan(BaseModel):
+    """LLM-facing search plan translated into Adzuna queries and broadening steps."""
+
+    title_variants: list[str] = Field(min_length=1, max_length=4)
+    location_query: str
+    max_days_old: int = Field(default=30, ge=1, le=365)
+    target_postings: int = Field(default=150, ge=10, le=300)
+    what_or: str | None = None
+    distance: int | None = None
+
+
 class Posting(BaseModel):
     """Normalized job posting from a JobsProvider."""
 

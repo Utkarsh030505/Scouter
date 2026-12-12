@@ -25,6 +25,10 @@ class AdzunaCallBudget:
         self._counter_path = cache_dir / "adzuna_calls.json"
         self._cap = cap
 
+    @property
+    def cap(self) -> int:
+        return self._cap
+
     def used(self) -> int:
         if not self._counter_path.exists():
             return 0

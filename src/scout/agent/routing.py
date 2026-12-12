@@ -16,3 +16,23 @@ def route_after_intake(
     if needs and has_questions and rounds < max_clarify_rounds:
         return "clarify"
     return "plan_search"
+
+
+def route_after_assess(
+    state: ScoutState,
+    *,
+    min_relevant_postings: int = 30,
+    min_postings_for_brief: int = 5,
+    max_fetch_attempts: int = 2,
+) -> Literal["plan_batches", "broaden", "insufficient"]:
+    """Decide whether to analyse postings, broaden the search, or stop insufficient."""
+    relevant = int(state.get("relevant_prefilter_count", 0))
+    attempts = int(state.get("fetch_attempts", 0))
+
+    if relevant >= min_relevant_postings:
+        return "plan_batches"
+    if attempts < max_fetch_attempts:
+        return "broaden"
+    if relevant >= min_postings_for_brief:
+        return "plan_batches"
+    return "insufficient"

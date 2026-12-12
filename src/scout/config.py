@@ -88,6 +88,7 @@ class Settings(BaseSettings):
     adzuna_timeout_seconds: float = 15.0
     # Pending-activation defaults per section 12.1 (25 test calls total)
     max_api_calls_per_run: int = 4
+    api_calls_per_attempt: str = "2,1,1"
     adzuna_call_cap: int = 17
     adzuna_provider_retries: int = 0
     jobs_mode: JobsMode = "replay"
@@ -125,6 +126,19 @@ class Settings(BaseSettings):
             "analyse_batch": self.thinking_analyse_batch,
             "write_brief": self.thinking_write_brief,
         }
+
+    def call_allotment_for_attempt(self, attempt: int, api_calls_used: int = 0) -> int:
+        """Return max tool calls permitted for the given fetch attempt within run budget."""
+        parts = [
+            int(part.strip())
+            for part in self.api_calls_per_attempt.split(",")
+            if part.strip().isdigit()
+        ]
+        if not parts:
+            parts = [1]
+        idx = max(0, min(attempt, len(parts) - 1))
+        remaining_run_budget = max(0, self.max_api_calls_per_run - api_calls_used)
+        return min(max(0, parts[idx]), remaining_run_budget)
 
 
 def get_settings() -> Settings:

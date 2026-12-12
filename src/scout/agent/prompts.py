@@ -4,7 +4,7 @@ from __future__ import annotations
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from scout.config import COUNTRY_CURRENCY
-from scout.domain.schemas import QAPair
+from scout.domain.schemas import HiringRequest, QAPair, SearchPlan
 
 SUPPORTED_COUNTRIES = ", ".join(sorted(COUNTRY_CURRENCY.keys()))
 
@@ -31,6 +31,30 @@ Clarity policy (strict):
 6. When the request is already clear (e.g. "Data Analyst, Bangalore"), set
    needs_clarification=false and questions=[]."""
 
+PLAN_SEARCH_SYSTEM_PROMPT = """You are the search planner for a Talent Market Scout agent.
+Produce a structured SearchPlan for querying the Adzuna Jobs API.
+
+Guidelines:
+1. Provide 2 to 4 realistic, non-redundant title_variants (most standard title first;
+   include close market synonyms, keeping seniority if requested). Never exceed 4.
+2. Set location_query to the clean city/region string suitable for Adzuna's `where` parameter.
+3. Set max_days_old (usually 30 for an active market snapshot).
+4. Set target_postings up to the provided budget cap.
+5. Leave what_or and distance as null for the initial search plan."""
+
+FETCH_AGENT_SYSTEM_PROMPT = """You are the job retrieval agent for Talent Market Scout.
+You MUST call the `search_jobs` tool to retrieve postings. You only get ONE turn per attempt.
+
+Rules:
+1. Respect the exact call allotment for THIS attempt; do not exceed it.
+2. Always use the exact country_code from the hiring request.
+3. Always pass results_per_page=50 and page >= 1.
+4. Use max_days_old from the plan.
+5. When the allotment allows multiple calls (e.g., 2), emit them in parallel in this turn
+   (e.g., page=1 and page=2 of the primary title variant, or top two variants on page=1)
+   so up to 100 postings are gathered efficiently.
+6. Never repeat a query already listed in prior executed queries."""
+
 
 def build_intake_messages(
     raw_request: str,
@@ -53,5 +77,61 @@ def build_intake_messages(
         )
     return [
         SystemMessage(content=INTAKE_SYSTEM_PROMPT),
+        HumanMessage(content="\n".join(lines)),
+    ]
+
+
+def build_plan_search_messages(
+    request: HiringRequest,
+    *,
+    default_target_postings: int,
+    max_api_calls: int,
+) -> list[SystemMessage | HumanMessage]:
+    """Construct prompt messages for planning Adzuna search queries."""
+    max_fetchable = max_api_calls * 50
+    target_cap = min(default_target_postings, max_fetchable)
+    lines = [
+        f"Role: {request.role}",
+        f"Location: {request.location}",
+        f"Country code: {request.country_code or 'unknown'}",
+        f"Seniority: {request.seniority or 'unspecified'}",
+        f"Work mode: {request.work_mode}",
+        f"Target postings cap: {target_cap} (max API calls in run: {max_api_calls}, 50/page)",
+    ]
+    return [
+        SystemMessage(content=PLAN_SEARCH_SYSTEM_PROMPT),
+        HumanMessage(content="\n".join(lines)),
+    ]
+
+
+def build_fetch_agent_messages(
+    request: HiringRequest,
+    plan: SearchPlan,
+    *,
+    fetch_attempts: int,
+    call_allotment: int,
+    remaining_run_calls: int,
+    already_fetched_count: int,
+    executed_queries: list[str],
+) -> list[SystemMessage | HumanMessage]:
+    """Construct prompt messages telling fetch_agent its plan and call allotment."""
+    lines = [
+        f"Country code (mandatory): {request.country_code or 'us'}",
+        f"Title variants: {plan.title_variants}",
+        f"Location query (where): {plan.location_query}",
+        f"max_days_old: {plan.max_days_old}",
+        f"Fetch attempt: {fetch_attempts} (0=initial, 1-2=broadened)",
+        f"Call allotment for THIS attempt: {call_allotment} search_jobs call(s) maximum.",
+        f"Total API calls remaining in this run: {remaining_run_calls}",
+        f"Unique postings collected so far: {already_fetched_count}",
+    ]
+    if executed_queries:
+        lines.append("Prior executed queries (do not repeat):")
+        lines.extend(f"  - {q}" for q in executed_queries)
+    lines.append(
+        f"\nEmit up to {call_allotment} search_jobs tool call(s) right now."
+    )
+    return [
+        SystemMessage(content=FETCH_AGENT_SYSTEM_PROMPT),
         HumanMessage(content="\n".join(lines)),
     ]
