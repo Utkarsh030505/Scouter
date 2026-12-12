@@ -11,6 +11,7 @@ from typing import Any
 from langgraph.types import Command
 
 from scout.domain.schemas import MarketBrief, QAPair
+from scout.render import render_evidence_markdown
 
 NodeUpdateCallback = Callable[[str, dict[str, Any]], None]
 
@@ -173,6 +174,9 @@ def write_brief_outputs(state: dict[str, Any], out_dir: Path | None = None) -> P
     if isinstance(brief, MarketBrief):
         (target_dir / "brief.json").write_text(
             brief.model_dump_json(indent=2), encoding="utf-8"
+        )
+        (target_dir / "evidence.md").write_text(
+            render_evidence_markdown(brief), encoding="utf-8"
         )
 
     markdown = state.get("brief_markdown")

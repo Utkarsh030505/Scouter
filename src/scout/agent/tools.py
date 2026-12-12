@@ -108,8 +108,9 @@ def make_search_jobs_tool(provider: JobsProvider, context: ToolRuntimeContext):
         merged = merge_dedupe(context.seen_postings, result.postings)
         new_after_dedupe = len(merged) - before_count
         context.seen_postings = merged
-        query_label = f"{what.strip()} | {where.strip()} | p{clamped_page}"
-        context.total_matches_by_query[query_label] = result.count
+        query_label = what.strip()
+        prev_count = context.total_matches_by_query.get(query_label, 0)
+        context.total_matches_by_query[query_label] = max(prev_count, int(result.count))
 
         parts = [
             f"page {clamped_page} (what={what.strip()!r}): {len(result.postings)} results "

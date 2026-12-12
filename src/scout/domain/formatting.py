@@ -1,0 +1,197 @@
+"""Pure formatting and LLM-safe display helpers (no I/O or LLM imports)."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from scout.domain.schemas import MarketStats
+
+
+def round_salary(value: float) -> int:
+    """Round annual pay figures sensibly for brief presentation."""
+    if value >= 10_000:
+        return int(round(value, -3))
+    if value >= 1_000:
+        return int(round(value, -2))
+    return int(round(value))
+
+
+def format_percent(proportion: float) -> str:
+    """Format a 0..1 share as an integer percentage without decimals."""
+    return f"{round(proportion * 100)}%"
+
+
+def format_days(days: float | int) -> str:
+    """Format a day count as a rounded integer day string."""
+    whole = int(round(days))
+    unit = "day" if whole == 1 else "days"
+    return f"{whole} {unit}"
+
+
+def format_lakh(amount: float | int) -> str:
+    """Format an INR amount in lakhs (e.g. ₹12.75 lakh or ₹10 lakh)."""
+    rounded = round_salary(float(amount))
+    lakhs = rounded / 100_000.0
+    text = f"{lakhs:.2f}".rstrip("0").rstrip(".")
+    return f"₹{text} lakh"
+
+
+def format_salary(amount: float | int, currency: str, *, include_period: bool = False) -> str:
+    """Format an annual salary: INR as ₹X lakh (INR full) and others with commas."""
+    rounded = round_salary(float(amount))
+    code = currency.upper()
+    period_suffix = " per year" if include_period else ""
+    if code == "INR":
+        return f"{format_lakh(rounded)}{period_suffix} (INR {rounded:,})"
+    return f"{code} {rounded:,}{period_suffix}"
+
+
+def format_salary_band(
+    p25: float | int, median: float | int, p75: float | int, currency: str
+) -> str:
+    """Format P25 — Median — P75 salary band without raw decimals."""
+    return (
+        f"P25 {format_salary(p25, currency)} — "
+        f"Median {format_salary(median, currency)} — "
+        f"P75 {format_salary(p75, currency)}"
+    )
+
+
+def clean_query_matches(total_matches_by_query: dict[str, int]) -> dict[str, int]:
+    """Collapse legacy 'what | where | pN' or query keys cleanly by role query label."""
+    cleaned: dict[str, int] = {}
+    for raw_key, count in total_matches_by_query.items():
+        label = raw_key.split("|", 1)[0].strip() or raw_key.strip()
+        if label in cleaned:
+            cleaned[label] = max(cleaned[label], int(count))
+        else:
+            cleaned[label] = int(count)
+    return cleaned
+
+
+def format_query_matches_line(
+    total_matches_by_query: dict[str, int],
+    *,
+    label: str = "keyword matches in the last 30 days, upper bound, do not add them together",
+) -> str:
+    """Format query match counts with an explicit non-additive upper-bound caveat."""
+    cleaned = clean_query_matches(total_matches_by_query)
+    if not cleaned:
+        return "None recorded"
+    pairs = "; ".join(f"{query}: {count:,}" for query, count in cleaned.items())
+    return f"{pairs} ({label})"
+
+
+def build_llm_stats_payload(
+    stats: MarketStats,
+    *,
+    lead_skill_min_postings: int = 3,
+    fetched_count: int | None = None,
+    unique_count: int | None = None,
+) -> dict[str, Any]:
+    """Build a compact JSON-serializable stats dict with display strings and zero raw floats."""
+    d = stats.demand
+    s = stats.salary
+    n_relevant = d.relevant_count
+    cleaned_matches = clean_query_matches(d.total_matches_by_query)
+    matches_display = format_query_matches_line(
+        cleaned_matches, label=d.total_matches_label
+    )
+
+    top_employers_payload = [
+        {
+            "name": emp.name,
+            "count": emp.count,
+            "share": format_percent(emp.count / n_relevant) if n_relevant > 0 else "0%",
+            "display": (
+                f"{emp.name} ({emp.count} of {n_relevant}, "
+                f"{format_percent(emp.count / n_relevant) if n_relevant > 0 else '0%'})"
+            ),
+        }
+        for emp in d.top_employers
+    ]
+    top_employer_summary = top_employers_payload[0]["display"] if top_employers_payload else "None"
+
+    salary_payload: dict[str, Any] = {
+        "currency": s.currency,
+        "period": s.period,
+        "n_disclosed": s.n_disclosed,
+        "disclosure_share": {
+            "ratio": f"{s.n_disclosed} of {n_relevant}",
+            "display": format_percent(s.disclosure_share),
+        },
+        "insufficient_pay_data": s.insufficient_pay_data,
+        "predicted_excluded": s.predicted_excluded,
+        "outliers_dropped": s.outliers_dropped,
+    }
+    if (
+        not s.insufficient_pay_data
+        and s.median is not None
+        and s.p25 is not None
+        and s.p75 is not None
+    ):
+        salary_payload["median_display"] = format_salary(
+            s.median, s.currency, include_period=True
+        )
+        salary_payload["p25_display"] = format_salary(s.p25, s.currency)
+        salary_payload["p75_display"] = format_salary(s.p75, s.currency)
+        salary_payload["band_display"] = format_salary_band(
+            s.p25, s.median, s.p75, s.currency
+        )
+
+    repeated_skills = [sk for sk in stats.top_skills if sk.n_postings >= 2]
+    qualified_lead_skills = [
+        sk.skill for sk in repeated_skills if sk.n_postings >= lead_skill_min_postings
+    ][:5]
+
+    demand_payload: dict[str, Any] = {
+        "sample_analysed": d.total_analysed,
+        "relevant_count": n_relevant,
+        "distinct_employers": d.distinct_employers,
+        "top_employer_summary": top_employer_summary,
+        "top_employers": top_employers_payload,
+        "top_titles": [{"title": t.title, "count": t.count} for t in d.top_titles],
+        "median_age_display": (
+            format_days(d.median_age_days) if d.median_age_days is not None else "unknown"
+        ),
+        "recency_7d": {"display": format_percent(d.share_last_7_days)},
+        "recency_30d": {"display": format_percent(d.share_last_30_days)},
+        "query_matches": cleaned_matches,
+        "query_matches_display": matches_display,
+    }
+    if fetched_count is not None:
+        demand_payload["postings_fetched"] = fetched_count
+    if unique_count is not None:
+        demand_payload["postings_unique"] = unique_count
+
+    return {
+        "demand": demand_payload,
+        "salary": salary_payload,
+        "skills": {
+            "base_sample_size": n_relevant,
+            "repeated_skills": [
+                {
+                    "skill": sk.skill,
+                    "n_postings": sk.n_postings,
+                    "ratio": f"{sk.n_postings} of {n_relevant}",
+                    "share_display": format_percent(sk.share),
+                    "display": (
+                        f"{sk.skill}: {sk.n_postings} of {n_relevant} "
+                        f"({format_percent(sk.share)})"
+                    ),
+                }
+                for sk in repeated_skills
+            ],
+            "singleton_skills_count": stats.singleton_skills_count,
+            "singleton_skills_display": (
+                "1 other skill mentioned once"
+                if stats.singleton_skills_count == 1
+                else f"{stats.singleton_skills_count} other skills mentioned once"
+            ),
+            "qualified_lead_skills": qualified_lead_skills,
+            "lead_skill_min_postings": lead_skill_min_postings,
+            "thin_skill_evidence": len(qualified_lead_skills) < 3,
+        },
+        "confidence_by_metric": dict(stats.confidence_by_metric),
+        "postings_behind": dict(stats.postings_behind),
+    }

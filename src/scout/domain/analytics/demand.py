@@ -51,6 +51,9 @@ def compute_demand_stats(
     *,
     total_analysed: int,
     total_matches_by_query: dict[str, int] | None = None,
+    total_matches_label: str = (
+        "keyword matches in the last 30 days, upper bound, do not add them together"
+    ),
     now: datetime | None = None,
     evidence_cap: int = 50,
 ) -> tuple[DemandStats, dict[str, list[str]]]:
@@ -62,7 +65,7 @@ def compute_demand_stats(
     ages_days: list[float] = []
     recency_ids: list[str] = []
     employer_counts: Counter[str] = Counter()
-    employer_ids: list[str] = []
+    raw_spellings_by_norm: dict[str, Counter[str]] = {}
     title_counts: Counter[str] = Counter()
 
     for posting in relevant_postings:
@@ -74,9 +77,11 @@ def compute_demand_stats(
             ages_days.append(age)
             recency_ids.append(posting.id)
         norm_emp = normalize_employer(posting.company)
-        if norm_emp:
+        if norm_emp and posting.company:
             employer_counts[norm_emp] += 1
-            employer_ids.append(posting.id)
+            raw_clean = _WHITESPACE_RE.sub(" ", posting.company).strip()
+            if raw_clean:
+                raw_spellings_by_norm.setdefault(norm_emp, Counter())[raw_clean] += 1
         norm_title = normalize_title(posting.title)
         if norm_title:
             title_counts[norm_title] += 1
@@ -93,9 +98,15 @@ def compute_demand_stats(
     sorted_employers = sorted(
         employer_counts.items(), key=lambda pair: (-pair[1], pair[0])
     )[:10]
-    top_employers = [
-        EmployerCount(name=name, count=count) for name, count in sorted_employers
-    ]
+    top_employers: list[EmployerCount] = []
+    for norm_name, count in sorted_employers:
+        spellings = raw_spellings_by_norm.get(norm_name)
+        display_name = (
+            min(spellings.items(), key=lambda pair: (-pair[1], pair[0]))[0]
+            if spellings
+            else norm_name
+        )
+        top_employers.append(EmployerCount(name=display_name, count=count))
 
     sorted_titles = sorted(
         title_counts.items(), key=lambda pair: (-pair[1], pair[0])
@@ -104,19 +115,22 @@ def compute_demand_stats(
         TitleCount(title=title, count=count) for title, count in sorted_titles
     ]
 
+    relevant_ids = [p.id for p in relevant_postings[:evidence_cap]]
     stats = DemandStats(
         relevant_count=len(relevant_postings),
         total_analysed=total_analysed,
+        distinct_employers=len(employer_counts),
         median_age_days=median_age,
         share_last_7_days=share_7,
         share_last_30_days=share_30,
         top_employers=top_employers,
         top_titles=top_titles,
         total_matches_by_query=dict(total_matches_by_query or {}),
+        total_matches_label=total_matches_label,
     )
     evidence = {
-        "volume": [p.id for p in relevant_postings[:evidence_cap]],
-        "recency": recency_ids[:evidence_cap],
-        "employers": employer_ids[:evidence_cap],
+        "volume": relevant_ids,
+        "recency": recency_ids[:evidence_cap] or relevant_ids,
+        "employers": relevant_ids,
     }
     return stats, evidence

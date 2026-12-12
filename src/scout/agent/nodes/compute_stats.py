@@ -63,10 +63,19 @@ def make_compute_stats_node(settings: Settings):
         local_currency = COUNTRY_CURRENCY.get(country_code, "USD")
         floor = settings.salary_plausibility_floors.get(local_currency, 10_000.0)
 
+        plan = state.get("plan")
+        days_window = plan.max_days_old if plan is not None else 30
+        matches_label = (
+            f"keyword matches in the last {days_window} days, upper bound, do not add them together"
+            if days_window
+            else "keyword matches, upper bound, do not add them together"
+        )
+
         demand_stats, demand_ev = compute_demand_stats(
             relevant_postings,
             total_analysed=total_batched,
             total_matches_by_query=total_matches_by_query,
+            total_matches_label=matches_label,
         )
         salary_stats, salary_ev, salary_consistent = compute_salary_stats(
             relevant_postings,
@@ -76,9 +85,17 @@ def make_compute_stats_node(settings: Settings):
             consistency_max_spread=settings.salary_consistency_max_spread,
         )
         observed_variants: dict[str, set[str]] = {}
+        skill_posting_ids: dict[str, list[str]] = {}
+        singleton_count_out: list[int] = [0]
         top_skills, skills_ev = compute_skill_stats(
-            relevant_postings, raw_skills_by_id, observed_variants=observed_variants
+            relevant_postings,
+            raw_skills_by_id,
+            min_postings=2,
+            observed_variants=observed_variants,
+            skill_posting_ids=skill_posting_ids,
+            singleton_count_out=singleton_count_out,
         )
+        singleton_skills_count = singleton_count_out[0] if singleton_count_out else 0
 
         low_b = settings.confidence_low_below
         high_m = settings.confidence_high_min
@@ -87,8 +104,9 @@ def make_compute_stats_node(settings: Settings):
 
         # n_behind definitions:
         # - volume & employers: relevant postings
-        # - recency, pay_disclosure, skills_top (share metrics): base sample size
+        # - recency, pay_disclosure: base relevant/dated sample size
         # - salary_range: disclosed postings
+        # - skills_top: refined per skills_named in write_brief (fallback: base)
         postings_behind: dict[MetricKey, int] = {
             "volume": n_relevant,
             "recency": n_dated,
@@ -124,19 +142,33 @@ def make_compute_stats_node(settings: Settings):
                 high_min=high_m,
             ),
         }
+
+        # Default skills_top evidence targets repeated top skills (lead skills preferred)
+        lead_ids: list[str] = []
+        seen_lead_ids: set[str] = set()
+        seed_skills = [
+            sk.skill for sk in top_skills if sk.n_postings >= settings.lead_skill_min_postings
+        ][:5] or [sk.skill for sk in top_skills[:5]]
+        for name in seed_skills:
+            for pid in skill_posting_ids.get(name, []):
+                if pid not in seen_lead_ids:
+                    seen_lead_ids.add(pid)
+                    lead_ids.append(pid)
+
         evidence: dict[MetricKey, list[str]] = {
             "volume": demand_ev["volume"][:50],
             "recency": demand_ev["recency"][:50],
             "employers": demand_ev["employers"][:50],
-            "pay_disclosure": demand_ev["volume"][:50],
+            "pay_disclosure": salary_ev[:50],
             "salary_range": salary_ev[:50],
-            "skills_top": skills_ev[:50],
+            "skills_top": (lead_ids or skills_ev)[:50],
         }
 
         stats = MarketStats(
             demand=demand_stats,
             salary=salary_stats,
             top_skills=top_skills,
+            singleton_skills_count=singleton_skills_count,
             confidence_by_metric=confidence_by_metric,
             postings_behind=postings_behind,
             evidence=evidence,
@@ -148,18 +180,11 @@ def make_compute_stats_node(settings: Settings):
             f"Postings analysed: {n_relevant} relevant of "
             f"{total_batched} batched ({len(all_unique_postings)} unique fetched; "
             f"unanalysed={unanalysed_count}).",
-            "Skills caveat: extracted from truncated ~500-char snippets "
-            "(lower bound; skill confidence capped at Medium).",
             f"Predicted salaries excluded from pay statistics: {salary_stats.predicted_excluded}.",
             f"Salary outliers dropped: {salary_stats.outliers_dropped} "
             f"(below_floor={salary_stats.floor_dropped}, "
             f"tukey_3x_iqr={salary_stats.tukey_dropped}).",
         ]
-        if total_matches_by_query:
-            run_notes.append(
-                "Adzuna total matches (keyword matches, upper bound): "
-                + ", ".join(f"{k}={v}" for k, v in total_matches_by_query.items())
-            )
         if failed_batches > 0:
             run_notes.append(
                 f"Failed analysis batches: {failed_batches} "

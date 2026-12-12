@@ -150,7 +150,10 @@ def main(argv: list[str] | None = None) -> int:
         "--out",
         type=Path,
         default=None,
-        help="Directory to save brief.json, brief.md, and questions.md (default outputs/<ts>/).",
+        help=(
+            "Directory to save brief.json, brief.md, evidence.md, and questions.md "
+            "(default outputs/<ts>/)."
+        ),
     )
     args = parser.parse_args(argv)
 

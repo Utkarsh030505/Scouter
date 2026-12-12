@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from scout.agent.state import ScoutState
+from scout.domain.formatting import clean_query_matches
 from scout.domain.schemas import (
     HiringOutlook,
     MarketBrief,
@@ -22,7 +23,7 @@ def insufficient(state: ScoutState) -> dict[str, Any]:
     relevant = int(state.get("relevant_prefilter_count", 0))
     attempts = int(state.get("fetch_attempts", 0))
     errors = list(state.get("fetch_errors", []))
-    matches = dict(state.get("total_matches_by_query", {}))
+    matches = clean_query_matches(dict(state.get("total_matches_by_query", {})))
 
     role = req.role if req else state.get("raw_request", "requested role")
     location = req.location if req else "target location"

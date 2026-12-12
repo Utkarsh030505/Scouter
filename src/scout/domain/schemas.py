@@ -128,13 +128,16 @@ class DemandStats(BaseModel):
 
     relevant_count: int
     total_analysed: int
+    distinct_employers: int = 0
     median_age_days: float | None = None
     share_last_7_days: float = 0.0
     share_last_30_days: float = 0.0
     top_employers: list[EmployerCount] = Field(default_factory=list)
     top_titles: list[TitleCount] = Field(default_factory=list)
     total_matches_by_query: dict[str, int] = Field(default_factory=dict)
-    total_matches_label: str = "keyword matches, upper bound"
+    total_matches_label: str = (
+        "keyword matches in the last 30 days, upper bound, do not add them together"
+    )
 
 
 class SalaryStats(BaseModel):
@@ -168,6 +171,7 @@ class MarketStats(BaseModel):
     demand: DemandStats
     salary: SalaryStats
     top_skills: list[SkillCount] = Field(default_factory=list)
+    singleton_skills_count: int = 0
     confidence_by_metric: dict[MetricKey, ConfidenceLevel] = Field(default_factory=dict)
     postings_behind: dict[MetricKey, int] = Field(default_factory=dict)
     evidence: dict[MetricKey, list[str]] = Field(default_factory=dict)
@@ -180,6 +184,7 @@ class InsightDraft(BaseModel):
 
     statement: str
     metric_key: MetricKey
+    skills_named: list[str] = Field(default_factory=list)
 
 
 class BriefDraft(BaseModel):
@@ -199,6 +204,8 @@ class Insight(BaseModel):
     metric_key: MetricKey
     confidence: ConfidenceLevel
     postings_behind: int
+    base_sample_size: int | None = None
+    skills_named: list[str] = Field(default_factory=list)
 
 
 class SalaryBand(BaseModel):
@@ -206,9 +213,9 @@ class SalaryBand(BaseModel):
 
     currency: str
     period: Literal["annual"] = "annual"
-    p25: float
-    median: float
-    p75: float
+    p25: int
+    median: int
+    p75: int
 
 
 class Recommendations(BaseModel):
@@ -217,6 +224,7 @@ class Recommendations(BaseModel):
     suggested_title: str
     salary_band: SalaryBand | None = None
     lead_skills: list[str] = Field(default_factory=list)
+    lead_skills_note: str | None = None
 
 
 class HiringOutlook(BaseModel):
@@ -238,7 +246,9 @@ class RunNotes(BaseModel):
     failed_batches: int = 0
     fetch_attempts: int = 0
     total_matches_by_query: dict[str, int] = Field(default_factory=dict)
-    total_matches_label: str = "keyword matches, upper bound"
+    total_matches_label: str = (
+        "keyword matches in the last 30 days, upper bound, do not add them together"
+    )
     predicted_salaries_excluded: int = 0
     outliers_dropped: int = 0
     assumptions: list[str] = Field(default_factory=list)

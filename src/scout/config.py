@@ -79,7 +79,7 @@ class Settings(BaseSettings):
     thinking_intake: ThinkingLevel = "medium"
     thinking_plan_search: ThinkingLevel = "medium"
     thinking_fetch_agent: ThinkingLevel = "medium"
-    thinking_analyse_batch: ThinkingLevel = "minimal"
+    thinking_analyse_batch: ThinkingLevel = "medium"
     thinking_write_brief: ThinkingLevel = "medium"
 
     # --- Adzuna Jobs API ---
@@ -118,6 +118,7 @@ class Settings(BaseSettings):
     description_max_chars: int = 600
     confidence_low_below: int = 10
     confidence_high_min: int = 30
+    lead_skill_min_postings: int = 3
     salary_consistency_max_spread: float = 0.5
     min_disclosed_salaries: int = 5
     salary_plausibility_floors: dict[str, float] = Field(

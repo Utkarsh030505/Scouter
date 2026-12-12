@@ -10,12 +10,24 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from scout.agent.prompts import build_write_brief_messages
 from scout.agent.state import ScoutState
 from scout.config import Settings
+from scout.domain.analytics.confidence import compute_confidence
+from scout.domain.analytics.skills import canonicalize_skill, collect_skill_posting_ids
+from scout.domain.formatting import (
+    clean_query_matches,
+    format_days,
+    format_percent,
+    format_query_matches_line,
+    format_salary,
+    format_salary_band,
+    round_salary,
+)
 from scout.domain.schemas import (
     BriefDraft,
     EvidencePosting,
     HiringOutlook,
     HiringRequest,
     Insight,
+    InsightDraft,
     MarketBrief,
     MarketStats,
     MetricKey,
@@ -39,6 +51,18 @@ _SCALE_FACTORS = {
     "cr": 10_000_000.0,
 }
 _P_PERCENTILE_RE = re.compile(r"\b[Pp](?:25|50|75)\b")
+_TIME_WINDOW_RE = re.compile(
+    r"\b(?:(?:in|over|within)\s+(?:the\s+)?)?(?:last|past|within)\s+\d+\s+days?\b"
+    r"|\b\d+-day\b"
+    r"|\b\d+-char(?:acter)?s?\b"
+    r"|\btop\s+\d+\b",
+    re.I,
+)
+_URL_RE = re.compile(r"https?://\S+")
+_LAKH_SPAN_RE = re.compile(
+    r"\b\d+(?:\.\d+)?(?:\s*(?:-|–|to)\s*₹?\s*\d+(?:\.\d+)?)?\s*(?:lakhs?|lac|crores?)\b",
+    re.I,
+)
 _NUMBER_TOKEN_RE = re.compile(
     r"(?<![A-Za-z0-9_])"
     r"(\d[\d,]*(?:\.\d+)?)"
@@ -48,23 +72,21 @@ _NUMBER_TOKEN_RE = re.compile(
 )
 
 
-def round_salary(value: float) -> float:
-    """Round annual pay figures sensibly for brief presentation."""
-    if value >= 10_000:
-        return float(round(value, -3))
-    if value >= 1_000:
-        return float(round(value, -2))
-    return float(round(value))
-
-
 def _allowed_numeric_values(
-    stats: MarketStats, *, fetched_count: int, unique_count: int
+    stats: MarketStats,
+    *,
+    fetched_count: int,
+    unique_count: int,
+    lead_skill_min_postings: int = 3,
 ) -> set[float]:
     d = stats.demand
     s = stats.salary
     values: set[float] = {
         float(d.relevant_count),
         float(d.total_analysed),
+        float(d.distinct_employers),
+        float(stats.singleton_skills_count),
+        float(lead_skill_min_postings),
         float(fetched_count),
         float(unique_count),
         float(stats.unanalysed_count),
@@ -74,14 +96,20 @@ def _allowed_numeric_values(
         float(s.outliers_dropped),
         float(s.floor_dropped),
         float(s.tukey_dropped),
+        2.0,
+        3.0,
         7.0,
         30.0,
         500.0,
     }
-    for cnt in d.total_matches_by_query.values():
+    for cnt in clean_query_matches(d.total_matches_by_query).values():
         values.add(float(cnt))
     for emp in d.top_employers:
         values.add(float(emp.count))
+        if d.relevant_count > 0:
+            prop = emp.count / d.relevant_count
+            pct = prop * 100.0
+            values.update({prop, pct, round(pct, 1), float(round(pct))})
     for title in d.top_titles:
         values.add(float(title.count))
     if d.median_age_days is not None:
@@ -92,7 +120,9 @@ def _allowed_numeric_values(
     for val in (s.median, s.p25, s.p75):
         if val is not None:
             rounded = round_salary(val)
-            values.update({val, rounded, float(round(val))})
+            values.update({float(val), float(rounded), float(round(val))})
+            if s.currency.upper() == "INR":
+                values.add(round(rounded / 100_000.0, 2))
     for sk in stats.top_skills:
         pct = sk.share * 100.0
         values.update({float(sk.n_postings), sk.share, pct, round(pct, 1), float(round(pct))})
@@ -117,10 +147,14 @@ def check_numeric_grounding(
     *,
     fetched_count: int,
     unique_count: int,
+    lead_skill_min_postings: int = 3,
 ) -> list[str]:
-    """Warn (never fail) if numbers in prose do not match computed stats."""
+    """Warn (never fail) if numbers in prose do not match raw or display stats."""
     allowed = _allowed_numeric_values(
-        stats, fetched_count=fetched_count, unique_count=unique_count
+        stats,
+        fetched_count=fetched_count,
+        unique_count=unique_count,
+        lead_skill_min_postings=lead_skill_min_postings,
     )
     texts = [draft.summary, draft.outlook_reason, *(i.statement for i in draft.insights)]
     warnings: list[str] = []
@@ -151,6 +185,52 @@ def check_numeric_grounding(
     return warnings
 
 
+def find_raw_decimal(text: str) -> str | None:
+    """Detect forbidden unformatted decimal floats (e.g. 0.3137, 9.4, 1275000.0)."""
+    stripped = _URL_RE.sub(" ", text)
+    stripped = _LAKH_SPAN_RE.sub(" ", stripped)
+    match = re.search(r"\b\d+\.\d+\b", stripped)
+    return match.group(0) if match else None
+
+
+def count_distinct_stat_signals(reason: str, *, currency: str = "INR") -> int:
+    """Count distinct measured statistical signals in an outlook_reason string."""
+    cleaned = _URL_RE.sub(" ", reason)
+    cleaned = _P_PERCENTILE_RE.sub(" ", cleaned)
+    cleaned = _TIME_WINDOW_RE.sub(" ", cleaned)
+    seen_money: set[float] = set()
+    seen_pct: set[float] = set()
+    count_signals = 0
+    code = currency.upper()
+
+    for match in _NUMBER_TOKEN_RE.finditer(cleaned):
+        raw_num = match.group(1)
+        suffix = (match.group(2) or "").lower()
+        try:
+            base_val = float(raw_num.replace(",", ""))
+        except ValueError:
+            continue
+        scale = _SCALE_FACTORS.get(suffix, 1.0)
+        val = round(base_val * scale, 4)
+        context_slice = cleaned[max(0, match.start() - 12) : match.end() + 12]
+        if suffix == "%":
+            if val not in seen_pct:
+                seen_pct.add(val)
+                count_signals += 1
+        elif (
+            suffix in {"lakh", "lakhs", "lac", "l", "crore", "crores", "cr"}
+            or "₹" in context_slice
+            or code in context_slice.upper()
+            or val >= 10_000
+        ):
+            if val not in seen_money:
+                seen_money.add(val)
+                count_signals += 1
+        else:
+            count_signals += 1
+    return count_signals
+
+
 def _allowed_metric_keys(stats: MarketStats) -> list[MetricKey]:
     keys: list[MetricKey] = ["volume", "recency", "employers", "pay_disclosure"]
     if not stats.salary.insufficient_pay_data:
@@ -163,16 +243,61 @@ def _allowed_metric_keys(stats: MarketStats) -> list[MetricKey]:
 def _validate_draft(
     draft: BriefDraft,
     *,
+    stats: MarketStats,
     allowed_keys: set[MetricKey],
     allowed_titles: list[str],
-) -> str:
-    """Validate metric keys and suggested title against computed stats; return canonical title."""
-    for ins in draft.insights:
+) -> tuple[str, dict[int, list[str]]]:
+    """Validate metric keys, titles, named skills, formatting, and multi-stat outlook."""
+    repeated_map = {sk.skill.lower(): sk.skill for sk in stats.top_skills}
+    resolved_skills_by_idx: dict[int, list[str]] = {}
+
+    for idx, ins in enumerate(draft.insights):
         if ins.metric_key not in allowed_keys:
             raise ValueError(
                 f"Insight metric_key {ins.metric_key!r} is not valid for available stats "
                 f"{sorted(allowed_keys)}."
             )
+        bad_dec = find_raw_decimal(ins.statement)
+        if bad_dec is not None:
+            raise ValueError(
+                f"Insight statement contains raw decimal {bad_dec!r}; use display strings only."
+            )
+        if ins.metric_key == "skills_top":
+            if not repeated_map:
+                raise ValueError(
+                    "skills_top insight cannot be emitted when no repeated skills exist in stats."
+                )
+            if not ins.skills_named:
+                raise ValueError(
+                    "skills_top insight must populate `skills_named` from stats repeated_skills: "
+                    f"{sorted(repeated_map.values())}."
+                )
+            canonical_named: list[str] = []
+            for raw_name in ins.skills_named:
+                cand = canonicalize_skill(raw_name)
+                hit = repeated_map.get(cand.lower()) or repeated_map.get(raw_name.strip().lower())
+                if hit is None:
+                    raise ValueError(
+                        f"skills_named entry {raw_name!r} is not in repeated stats skills "
+                        f"{sorted(repeated_map.values())}."
+                    )
+                if hit not in canonical_named:
+                    canonical_named.append(hit)
+            resolved_skills_by_idx[idx] = canonical_named
+
+    for label, text in (("summary", draft.summary), ("outlook_reason", draft.outlook_reason)):
+        bad_dec = find_raw_decimal(text)
+        if bad_dec is not None:
+            raise ValueError(
+                f"{label} contains raw decimal {bad_dec!r}; quote display strings only."
+            )
+
+    if count_distinct_stat_signals(draft.outlook_reason, currency=stats.salary.currency) < 2:
+        raise ValueError(
+            "outlook_reason must combine at least two distinct statistics from MarketStats "
+            "(for example recency share plus distinct employers or pay disclosure share)."
+        )
+
     if allowed_titles:
         title_map = {t.lower(): t for t in allowed_titles}
         picked = draft.suggested_title.strip().lower()
@@ -181,8 +306,8 @@ def _validate_draft(
                 f"suggested_title {draft.suggested_title!r} must be chosen from "
                 f"top_titles {allowed_titles}."
             )
-        return title_map[picked]
-    return draft.suggested_title.strip()
+        return title_map[picked], resolved_skills_by_idx
+    return draft.suggested_title.strip(), resolved_skills_by_idx
 
 
 def _build_fallback_brief_draft(
@@ -190,73 +315,108 @@ def _build_fallback_brief_draft(
     stats: MarketStats,
     *,
     allowed_titles: list[str],
+    lead_skill_min_postings: int = 3,
 ) -> BriefDraft:
-    from scout.domain.schemas import InsightDraft
-
     d = stats.demand
     s = stats.salary
     title = allowed_titles[0] if allowed_titles else request.role
+    matches_line = format_query_matches_line(
+        d.total_matches_by_query, label=d.total_matches_label
+    )
+    pct_7d = format_percent(d.share_last_7_days)
+    pct_30d = format_percent(d.share_last_30_days)
+    pct_pay = format_percent(s.disclosure_share)
+    age_disp = format_days(d.median_age_days) if d.median_age_days is not None else "unknown"
 
     if s.insufficient_pay_data:
         pay_sentence = (
             f"Salary disclosure is limited ({s.n_disclosed} of {d.relevant_count} relevant "
-            f"postings, {s.disclosure_share:.0%}), so no reliable pay band can be reported."
+            f"postings, {pct_pay}), so no reliable pay band can be reported."
         )
     else:
+        band_disp = format_salary_band(s.p25 or 0, s.median or 0, s.p75 or 0, s.currency)
         pay_sentence = (
-            f"Employer-disclosed annual pay ({s.n_disclosed} postings, "
-            f"{s.disclosure_share:.0%}) centres on {s.currency} {round_salary(s.median or 0):,.0f} "
-            f"(P25 {round_salary(s.p25 or 0):,.0f} to P75 {round_salary(s.p75 or 0):,.0f})."
+            f"Pay was disclosed in {s.n_disclosed} of {d.relevant_count} postings ({pct_pay}), "
+            f"with an annual range of {band_disp}."
         )
 
-    lead_skills = ", ".join(sk.skill for sk in stats.top_skills[:3]) or "none extracted"
+    qualified = [
+        sk.skill for sk in stats.top_skills if sk.n_postings >= lead_skill_min_postings
+    ][:5]
+    if qualified:
+        skills_phrase = ", ".join(qualified)
+        if len(qualified) < 3:
+            skills_phrase += " (thin evidence — fewer than 3 skills met threshold)"
+    else:
+        skills_phrase = "thin evidence (none met minimum threshold)"
+
     summary = (
-        f"Analysis of {d.relevant_count} relevant postings out of {d.total_analysed} "
-        f"reviewed for {request.role} in {request.location} shows {d.share_last_30_days:.0%} "
-        f"posted within 30 days. {pay_sentence} Top observed snippet skills include {lead_skills}."
+        f"In a sample of {d.total_analysed} postings from the last 30 days for "
+        f"{request.role} in {request.location}, {d.relevant_count} were true matches "
+        f"(query totals: {matches_line}). {pay_sentence} Lead concrete skills with repeat "
+        f"evidence include {skills_phrase}."
     )
 
-    insights = [
+    insights: list[InsightDraft] = [
         InsightDraft(
             metric_key="volume",
             statement=(
-                f"{d.relevant_count} relevant postings were verified out of "
-                f"{d.total_analysed} analysed postings."
-            ),
-        ),
-        InsightDraft(
-            metric_key="recency",
-            statement=(
-                f"{d.share_last_7_days:.0%} of dated postings appeared in the last 7 days "
-                f"and {d.share_last_30_days:.0%} within 30 days."
+                f"{d.relevant_count} of {d.total_analysed} reviewed postings were relevant; "
+                f"broad market queries returned {matches_line}."
             ),
         ),
         InsightDraft(
             metric_key="pay_disclosure",
             statement=(
-                f"Pay was disclosed by employers in {s.n_disclosed} relevant postings "
-                f"({s.disclosure_share:.0%})."
+                f"Only {s.n_disclosed} of {d.relevant_count} relevant postings ({pct_pay}) "
+                "disclose pay, meaning transparent salary bands can differentiate a job ad."
+            ),
+        ),
+        InsightDraft(
+            metric_key="recency",
+            statement=(
+                f"Hiring activity is fresh, with {pct_7d} posted in the last 7 days, "
+                f"{pct_30d} within 30 days, and a median posting age of {age_disp}."
             ),
         ),
     ]
-    if not s.insufficient_pay_data:
+    if d.top_employers:
+        top_emp = d.top_employers[0]
+        top_emp_pct = format_percent(top_emp.count / d.relevant_count) if d.relevant_count else "0%"
+        insights.append(
+            InsightDraft(
+                metric_key="employers",
+                statement=(
+                    f"Demand is spread across {d.distinct_employers} distinct employers, led by "
+                    f"{top_emp.name} with {top_emp.count} postings ({top_emp_pct})."
+                ),
+            )
+        )
+    if not s.insufficient_pay_data and s.median is not None:
+        median_disp = format_salary(s.median, s.currency, include_period=True)
         insights.append(
             InsightDraft(
                 metric_key="salary_range",
                 statement=(
-                    f"Disclosed annual median pay is {s.currency} "
-                    f"{round_salary(s.median or 0):,.0f}."
+                    f"Disclosed annual pay centres on {median_disp} "
+                    f"({s.n_disclosed} disclosed postings)."
                 ),
             )
         )
     if stats.top_skills:
-        top_sk = stats.top_skills[0]
+        named = [sk.skill for sk in stats.top_skills[:2]]
+        parts = [
+            f"{sk.skill} ({sk.n_postings} of {d.relevant_count}, {format_percent(sk.share)})"
+            for sk in stats.top_skills[:2]
+        ]
+        thin_note = " — thin evidence overall" if len(qualified) < 3 else ""
         insights.append(
             InsightDraft(
                 metric_key="skills_top",
+                skills_named=named,
                 statement=(
-                    f"{top_sk.skill} appears in {top_sk.n_postings} relevant postings "
-                    f"({top_sk.share:.0%})."
+                    f"Top repeated snippet skills include {', '.join(parts)} across "
+                    f"500-character snippets{thin_note}."
                 ),
             )
         )
@@ -265,12 +425,12 @@ def _build_fallback_brief_draft(
     if d.relevant_count < 10:
         rating = "Hard to fill"
     reason = (
-        f"{d.relevant_count} relevant postings with {d.share_last_30_days:.0%} posted "
-        "in the last 30 days."
+        f"With {pct_7d} posted in the last 7 days across {d.distinct_employers} distinct "
+        f"employers and {pct_pay} disclosing pay, competition is {rating.lower()}."
     )
     return BriefDraft(
         summary=summary,
-        insights=insights,
+        insights=insights[:6],
         suggested_title=title,
         outlook=rating,
         outlook_reason=reason,
@@ -321,6 +481,9 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
                 stats,
                 allowed_metric_keys=allowed_keys,
                 allowed_titles=allowed_titles,
+                lead_skill_min_postings=settings.lead_skill_min_postings,
+                fetched_count=fetched_count,
+                unique_count=unique_count,
             )
         )
 
@@ -334,6 +497,7 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
 
         draft: BriefDraft | None = None
         canonical_title: str | None = None
+        resolved_skills_by_idx: dict[int, list[str]] = {}
         max_semantic_repairs = 2
 
         try:
@@ -344,8 +508,9 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
                     thinking=settings.thinking_write_brief,
                 )
                 try:
-                    canonical_title = _validate_draft(
+                    canonical_title, resolved_skills_by_idx = _validate_draft(
                         candidate,
+                        stats=stats,
                         allowed_keys=allowed_key_set,
                         allowed_titles=allowed_titles,
                     )
@@ -359,7 +524,8 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
                         HumanMessage(
                             content=(
                                 f"Validation error: {val_err} Fix the fields and return "
-                                "valid JSON matching the allowed metric_keys and top_titles."
+                                "valid JSON matching the allowed metric_keys, top_titles, "
+                                "canonical repeated skills, and display-only formatting."
                             )
                         )
                     )
@@ -367,9 +533,17 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
             status = "degraded"
             degradations.append(f"Used deterministic fallback brief: {exc}")
             draft = _build_fallback_brief_draft(
-                request, stats, allowed_titles=allowed_titles
+                request,
+                stats,
+                allowed_titles=allowed_titles,
+                lead_skill_min_postings=settings.lead_skill_min_postings,
             )
             canonical_title = draft.suggested_title
+            resolved_skills_by_idx = {
+                idx: list(ins.skills_named)
+                for idx, ins in enumerate(draft.insights)
+                if ins.metric_key == "skills_top" and ins.skills_named
+            }
 
         assert draft is not None
         assert canonical_title is not None
@@ -379,18 +553,67 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
             stats,
             fetched_count=fetched_count,
             unique_count=unique_count,
+            lead_skill_min_postings=settings.lead_skill_min_postings,
         )
         degradations.extend(grounding_warnings)
 
-        insights = [
-            Insight(
-                statement=ins.statement,
-                metric_key=ins.metric_key,
-                confidence=stats.confidence_by_metric[ins.metric_key],
-                postings_behind=stats.postings_behind[ins.metric_key],
+        skill_counts_map = {sk.skill: sk.n_postings for sk in stats.top_skills}
+        all_named_skills: list[str] = []
+        insights: list[Insight] = []
+
+        for idx, ins in enumerate(draft.insights):
+            if ins.metric_key == "skills_top":
+                named = resolved_skills_by_idx.get(idx) or list(ins.skills_named)
+                for s_name in named:
+                    if s_name not in all_named_skills:
+                        all_named_skills.append(s_name)
+                if named and all(s_name in skill_counts_map for s_name in named):
+                    min_cnt = min(skill_counts_map[s_name] for s_name in named)
+                else:
+                    min_cnt = stats.postings_behind.get("skills_top", stats.demand.relevant_count)
+                conf = compute_confidence(
+                    min_cnt,
+                    cap="Medium",
+                    low_below=settings.confidence_low_below,
+                    high_min=settings.confidence_high_min,
+                )
+                insights.append(
+                    Insight(
+                        statement=ins.statement,
+                        metric_key=ins.metric_key,
+                        confidence=conf,
+                        postings_behind=min_cnt,
+                        base_sample_size=stats.demand.relevant_count,
+                        skills_named=named,
+                    )
+                )
+            else:
+                base_sample = (
+                    stats.postings_behind.get("recency")
+                    if ins.metric_key == "recency"
+                    else stats.demand.relevant_count
+                )
+                insights.append(
+                    Insight(
+                        statement=ins.statement,
+                        metric_key=ins.metric_key,
+                        confidence=stats.confidence_by_metric[ins.metric_key],
+                        postings_behind=stats.postings_behind[ins.metric_key],
+                        base_sample_size=base_sample,
+                    )
+                )
+
+        evidence: dict[MetricKey, list[str]] = dict(stats.evidence)
+        batches = list(state.get("batches", []))
+        batch_results = list(state.get("batch_results", []))
+        if all_named_skills and batches and batch_results:
+            matched_skill_ids = collect_skill_posting_ids(
+                all_named_skills, batches, batch_results, cap=50
             )
-            for ins in draft.insights
-        ]
+            if matched_skill_ids:
+                evidence["skills_top"] = matched_skill_ids
+
+        final_stats = stats.model_copy(update={"evidence": evidence})
 
         salary_band: SalaryBand | None = None
         if not stats.salary.insufficient_pay_data:
@@ -402,7 +625,23 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
                 p75=round_salary(s.p75 or 0.0),
             )
 
-        lead_skills = [sk.skill for sk in stats.top_skills[:5]]
+        lead_skills = [
+            sk.skill
+            for sk in stats.top_skills
+            if sk.n_postings >= settings.lead_skill_min_postings
+        ][:5]
+        lead_skills_note: str | None = None
+        if len(lead_skills) < 3:
+            lead_skills_note = (
+                f"Thin evidence: only {len(lead_skills)} skill(s) met the minimum "
+                f"{settings.lead_skill_min_postings}-posting threshold (not padded)."
+                if lead_skills
+                else (
+                    "Thin evidence: no skills met the minimum "
+                    f"{settings.lead_skill_min_postings}-posting threshold."
+                )
+            )
+
         run_notes_list = list(state.get("run_notes", []))
         run_notes_list.extend(degradations)
 
@@ -415,7 +654,8 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
             unanalysed_count=stats.unanalysed_count,
             failed_batches=stats.failed_batches,
             fetch_attempts=int(state.get("fetch_attempts", 0)),
-            total_matches_by_query=dict(stats.demand.total_matches_by_query),
+            total_matches_by_query=clean_query_matches(stats.demand.total_matches_by_query),
+            total_matches_label=stats.demand.total_matches_label,
             predicted_salaries_excluded=stats.salary.predicted_excluded,
             outliers_dropped=stats.salary.outliers_dropped,
             assumptions=list(state.get("assumptions", [])),
@@ -435,15 +675,16 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
                 suggested_title=canonical_title,
                 salary_band=salary_band,
                 lead_skills=lead_skills,
+                lead_skills_note=lead_skills_note,
             ),
             hiring_outlook=HiringOutlook(
                 rating=draft.outlook,
                 reason=draft.outlook_reason,
             ),
-            stats=stats,
+            stats=final_stats,
             run_notes=run_notes,
-            evidence=dict(stats.evidence),
-            evidence_appendix=_build_evidence_appendix(stats.evidence, postings),
+            evidence=evidence,
+            evidence_appendix=_build_evidence_appendix(evidence, postings),
         )
         markdown = render_brief_markdown(brief)
         return {
