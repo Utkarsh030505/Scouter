@@ -4,6 +4,15 @@ All notable changes to Talent Market Scout are documented by build phase.
 
 ## [Unreleased]
 
+### Phase 3 — Analytics and batch analysis
+- Fixed replay cache fidelity (`AdzunaDiskCache` and `AdzunaProvider`): approximate `(country, page)` fallback now serves each cached file at most once per run (preferring matching `what`, else any unserved file, else error string), and live responses always record to `.cache/adzuna/` when `disk_cache` is attached.
+- Added Phase 3 schemas (`PostingAnalysis`, `BatchAnalysisResponse`, `BatchAnalysis`, `DemandStats`, `SalaryStats`, `SkillCount`, `EmployerCount`, `MarketStats`) in `src/scout/domain/schemas.py`.
+- Implemented pure deterministic analytics in `src/scout/domain/analytics/`: `demand.py` (recency, top 10 normalized employers), `salary.py` (predicted exclusion, per-currency plausibility floor + Tukey 3x IQR fence, `<5` suppression), `skills.py` + `skill_aliases.json` (~120 aliases, once-per-posting counting), and `confidence.py` (`9/10` and `29/30` boundaries, `Medium` skills cap).
+- Configured `THINKING_ANALYSE_BATCH=minimal`, `MAX_POSTINGS_ANALYSED=300`, `MAX_CONCURRENCY=3`, and commented `DEFAULT_SALARY_PLAUSIBILITY_FLOORS` in `src/scout/config.py`, `.env.example`, and `pyproject.toml`.
+- Implemented `plan_batches` (newest first, cap 300, chunk 50), `route_batches` (`Send` fan-out), `analyse_batch` (`<posting ref="...">` delimiters, zero tools, `ref` allowlisting, non-fatal batch error handling), `compute_stats`, and `report_stats` stub in `src/scout/agent/` and `cli.py`.
+- Added Phase 3 unit and batch graph tests (`tests/unit/test_phase3_analytics.py`, `tests/graph/test_phase3_batches.py`) plus replay-fidelity test; verified `--jobs-mode replay` run (`44` relevant, `22` disclosed INR median `925,000`, `0` repair retries, `0` Adzuna live calls).
+- Updated `ARCHITECTURE.md`, `README.md`, `SECURITY.md`, `TESTING.md`, and `TRADEOFFS.md` (`T-19`–`T-26`).
+
 ### Phase 2 — Plan, tool calling, fetch, sufficiency loop
 - Added `API_CALLS_PER_ATTEMPT` (`2,1,1`) and `call_allotment_for_attempt` in `src/scout/config.py` and `.env.example`, and added `SearchPlan` schema in `src/scout/domain/schemas.py`.
 - Added `LLMGateway.tool_call` (`bind_tools`) in `src/scout/infra/llm_gateway.py`.

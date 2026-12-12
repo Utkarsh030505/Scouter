@@ -2,7 +2,7 @@
 
 A human-in-the-loop LangGraph agent that turns a hiring request (role, location, optional details) into an evidence-backed market brief (JSON and Markdown).
 
-> **Status:** Phase 2 complete (intake HITL loop, `plan_search`, bound `search_jobs` tool, `fetch_agent`, `execute_tool_calls` with `merge_dedupe`, `assess`, deterministic `broaden` ladder, and fetch summary / insufficient stubs).
+> **Status:** Phase 3 complete (HITL intake, fetch/broadening loop, `Send` parallel batch classification, and deterministic market analytics).
 
 ## Setup
 
@@ -16,10 +16,14 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 2. Copy `.env.example` to `.env` and set your API keys:
    - `GEMINI_API_KEY` (Google AI Studio key; default model `gemini-3.5-flash-lite`)
    - `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` (Adzuna Jobs API)
-   - Explicit per-node thinking levels (`THINKING_*=medium`).
+   - Explicit per-node thinking levels (`THINKING_ANALYSE_BATCH=minimal`; `THINKING_INTAKE`, `THINKING_PLAN_SEARCH`, `THINKING_FETCH_AGENT`, `THINKING_WRITE_BRIEF` default to `medium`).
+   - Batch controls: `MAX_POSTINGS_ANALYSED=300`, `MAX_CONCURRENCY=3`.
 
 > [!WARNING]
-> **Adzuna 25-call pending-activation cap:** While the Adzuna key is pending activation, `config.py` and `.env.example` default to `JOBS_MODE=replay`, `JOBS_CACHE=1`, `MAX_API_CALLS_PER_RUN=4`, `API_CALLS_PER_ATTEMPT=2,1,1`, `ADZUNA_CALL_CAP=17` (preserving 8 calls for live demo), and `ADZUNA_PROVIDER_RETRIES=0`. Keep `JOBS_MODE=replay` during development and testing so recorded `.cache/adzuna/` responses are reused without spending live calls.
+> **Adzuna 25-call pending-activation cap:** While the Adzuna key is pending activation, `config.py` and `.env.example` default to `JOBS_MODE=replay`, `MAX_API_CALLS_PER_RUN=4`, `API_CALLS_PER_ATTEMPT=2,1,1`, `ADZUNA_CALL_CAP=17` (preserving 8 calls for live demo), and `ADZUNA_PROVIDER_RETRIES=0`. Keep `JOBS_MODE=replay` during development and testing so recorded `.cache/adzuna/` responses are reused without spending live calls.
+
+> [!NOTE]
+> **Throughput:** The client-side `InMemoryRateLimiter` caps Gemini calls at 12 RPM (`0.2` RPS, 80% of the 15 RPM free-tier limit). Even though `Send` fans out `analyse_batch` workers concurrently (`MAX_CONCURRENCY=3`), the rate limiter serializes outbound Gemini requests at ~5s intervals, so a typical run takes ~30–60 seconds depending on batch count.
 
 ## Usage
 
@@ -34,16 +38,6 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 
 # Ambiguous request (pauses with clarifying questions, then resumes on the same thread)
 .\.venv\Scripts\python.exe cli.py "Engineer, Texas" --offline
-
-# Single controlled live Adzuna run (spends up to MAX_API_CALLS_PER_RUN=4 live calls and records them)
-.\.venv\Scripts\python.exe cli.py "Data Analyst, Bangalore" --jobs-mode live
-```
-
-### Phase 0 Smoke Scripts
-
-```powershell
-.\.venv\Scripts\python.exe scripts/smoke_llm.py
-.\.venv\Scripts\python.exe scripts/smoke_jobs.py
 ```
 
 ### Lint & Tests (Offline by Default)

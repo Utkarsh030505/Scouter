@@ -186,3 +186,75 @@ This log records significant architectural, operational, and scope decisions mad
 - **Why:** Never raising inside `search_jobs` guarantees partial results from parallel tool calls still reach `assess`, country coercion prevents wasted Adzuna calls on hallucinated country codes, and disabling retries protects the 25-call lifetime quota until activation (while `tenacity` 5xx/timeout retries remain tested via `respx`).
 - **Cost / risk:** Transient 5xx/timeout failures during pending activation fail that single page without retrying.
 - **Revisit if:** Adzuna activates the key (enable `ADZUNA_PROVIDER_RETRIES=2` in `.env`).
+
+### T-19 · Single-use replay fallback and always-on recording cache
+- **Phase:** 3 (Step 0)
+- **Status:** Implemented
+- **Decision:** Track served cache file paths per run in `AdzunaProvider` so approximate `(country, page)` fallback in `replay` mode serves each cached file at most once (preferring matching `what`, then any unserved file, else raising `ProviderError`), and record live Adzuna responses unconditionally whenever `disk_cache` is attached.
+- **Alternatives:** Allowing `replay` fallback to return the first cached file repeatedly, or gating cache writes on `JOBS_CACHE`.
+- **Why:** In Phase 2's live/replay check, `.env` had `JOBS_CACHE=0` from Phase 0 `.env.example`, skipping live writes so replay fell back onto the single Phase 0 `in` file twice (`fetched=100, unique=44`). Single-use fallback prevents silent duplicate inflation (`50 fetched, 44 unique` + explicit cache-miss note) while always-on recording guarantees future live calls are never lost.
+- **Cost / risk:** In `replay` mode, if only 1 cached file exists for a country/page, a second query for that country/page receives a `provider_error` string rather than duplicate data.
+- **Revisit if:** Live Adzuna activation removes the 25-call cap.
+
+### T-20 · Pure Python analytics (`domain/analytics/`) isolated from LLM and LangGraph
+- **Phase:** 3
+- **Status:** Implemented
+- **Decision:** Place all demand, salary, skill, and confidence computations in `src/scout/domain/analytics/` using pure functions over Pydantic models (`Posting`, `MarketStats`) with zero LLM or LangGraph imports; `analyse_batch` only classifies `relevant` and extracts raw skill strings.
+- **Alternatives:** Asking the LLM to compute medians, percentages, or top-skill counts inside batch or brief prompts.
+- **Why:** Gemini ignores `temperature` and should not perform arithmetic across 50–300 postings; deterministic Python guarantees every statistic (`median=925,000`, `50%` disclosure, `1` floor outlier) is exact, reproducible, and unit-tested offline.
+- **Cost / risk:** Requires mapping batch-local `P1..Pn` refs back to `Posting.id` in `compute_stats` and keeping schema structures aligned across nodes.
+- **Revisit if:** Never — deterministic analytics are a core non-negotiable invariant.
+
+### T-21 · One structured call per 50-posting batch (`MAX_POSTINGS_ANALYSED=300`, `minimal` thinking)
+- **Phase:** 3
+- **Status:** Implemented
+- **Decision:** Sort deduplicated postings newest first, cap analysis at `MAX_POSTINGS_ANALYSED=300` (`BATCH_SIZE=50`, up to 6 batches), combine `relevant` + `skills` (`<= 12`) in one `BatchAnalysisResponse` call per batch, and default `THINKING_ANALYSE_BATCH="minimal"`.
+- **Alternatives:** Separate LLM calls for relevance vs skill extraction, smaller batches (10–20 postings), or `"medium"`/`"high"` thinking per batch.
+- **Why:** Combining relevance + skills in 50-posting batches keeps a 300-posting run at 6 LLM calls (within `MAX_LLM_CALLS_PER_RUN=20` and ~10k tokens/call under 250k TPM), while `"minimal"` thinking avoids reasoning-token latency on straightforward extraction. (Note: the local `.env` from Phase 0 overrode `THINKING_ANALYSE_BATCH=medium` in the Phase 3 replay check; defaults in `config.py` and `.env.example` are `"minimal"`.)
+- **Cost / risk:** Larger 50-posting prompts could exceed token comfort if snippets grow, and a failed batch drops up to 50 postings into `unanalysed`.
+- **Revisit if:** `minimal` thinking causes elevated `LLMOutputError` rates or missed skills on complex postings.
+
+### T-22 · `Send` fan-out (`max_concurrency=3`) constrained by client-side 12 RPM limiter
+- **Phase:** 3
+- **Status:** Implemented
+- **Decision:** Use LangGraph `Send` in `route_batches` to dispatch `analyse_batch` workers with `RunnableConfig(max_concurrency=3)` (configurable via `MAX_CONCURRENCY`), sharing `LLMGateway`'s single 12 RPM (`0.2` RPS) `InMemoryRateLimiter`.
+- **Alternatives:** Sequential `for` loop in a single batch-analysis node, or unbounded `Send` concurrency without a shared rate limiter.
+- **Why:** `Send` cleanly expresses map-reduce fan-out/fan-in (`batch_results: Annotated[..., add]`) while `max_concurrency=3` bounds thread-pool overhead. Because `InMemoryRateLimiter` meters outbound Gemini calls to 1 every ~5 seconds (`0.2` RPS), `Send` does not accelerate a 6-batch run beyond ~30s of rate-limited pacing (observed `27.0s` wall-clock for 4 total Gemini calls in the Phase 3 replay check); the value is clean architectural parallelism without triggering HTTP 429s.
+- **Cost / risk:** Multi-batch runs (`6` batches) will still take ~35–45s even under `Send`.
+- **Revisit if:** Gemini RPM quota increases (raise `GEMINI_MAX_RPM` and `MAX_CONCURRENCY` together).
+
+### T-23 · Alias-table skill canonicalization, once-per-posting counting, and `Medium` cap
+- **Phase:** 3
+- **Status:** Implemented
+- **Decision:** Canonicalize raw skill strings in `skills.py` using `skill_aliases.json` (~120 alias keys across ~70 canonical skills, title-casing unknowns), count each canonical skill at most once per posting via a `set`, and cap `skills_top` confidence at `"Medium"`.
+- **Alternatives:** Fuzzy string matching (`rapidfuzz`), embeddings clustering, or counting repeated skill mentions inside a single posting.
+- **Why:** An explicit JSON alias table is transparent, zero-dependency, and cleanly merges variants observed in live data (`Excel <- ['Excel', 'MS-Excel', 'Microsoft Excel']`, `Apache Spark <- ['PySpark', 'Spark']`, `Big Data <- ['Big Data', 'big data']`); once-per-posting counting prevents verbose ads from skewing market demand, and capping at `Medium` reflects that Adzuna descriptions are truncated 500-char snippets.
+- **Cost / risk:** Unlisted synonyms pass through title-cased without merging until added to `skill_aliases.json`.
+- **Revisit if:** Live runs reveal frequent unmerged variants in a target domain.
+
+### T-24 · Local annual salary stats with plausibility floors and Tukey 3x IQR fence
+- **Phase:** 3
+- **Status:** Implemented
+- **Decision:** Exclude `salary_is_predicted=True` and `<= 0` salaries from pay metrics, convert no currencies (reporting local annual currency from `COUNTRY_CURRENCY`, logging an assumption if requested currency differs), drop values below per-currency `DEFAULT_SALARY_PLAUSIBILITY_FLOORS` (e.g., `INR 120,000`, `USD 15,000`, `GBP 14,000`, `EUR 12,000`), and drop extreme values outside a 3x IQR Tukey fence (when `n >= 4` and `iqr > 0`), suppressing numbers if `n_disclosed < 5`.
+- **Alternatives:** Converting currencies via live FX APIs, keeping predicted salaries, or using z-score outlier trimming.
+- **Why:** Phase 0/3 data showed Adzuna mixes predicted salaries (86% in US sample) and occasional hourly/monthly leaks (the Bangalore replay run dropped `1` below-floor value out of 23 disclosed candidates while cleanly reporting `n_disclosed=22`, `median=925,000`, `P25=637,500`, `P75=1,425,000`); plausibility floors + 3x IQR handle skewed compensation without discarding legitimate high senior bands.
+- **Cost / risk:** Part-time or unusually low-wage regional annual salaries near the floor (e.g., `< INR 120,000/yr`) are treated as hourly/monthly leaks and dropped.
+- **Revisit if:** Multi-currency normalized reporting or part-time hourly roles become in scope.
+
+### T-25 · Employer normalization and `10` / `30` confidence thresholds
+- **Phase:** 3
+- **Status:** Implemented
+- **Decision:** Normalize employer names by lowercasing, stripping punctuation and corporate suffixes (`inc`, `ltd`, `pvt`, `llc`, `corp`, etc.), and collapsing whitespace; rate confidence as `Low` (`< 10`), `Medium` (`10–29` or spread `> 0.5`), or `High` (`>= 30` and consistent).
+- **Alternatives:** Raw exact company strings or lower sample thresholds.
+- **Why:** Stripping legal suffixes prevents `"Acme Pvt. Ltd."` and `"Acme Inc."` from splitting employer counts, while `n >= 30` follows standard statistical stability heuristics for medians/proportions and `n < 10` avoids overstating anecdotal samples (in the Bangalore replay check, `n_disclosed=22` and spread `0.85` rightly yielded `Medium` salary confidence despite `High` volume confidence at `44` postings).
+- **Cost / risk:** Distinct companies sharing a root name after suffix stripping (e.g. `"Acme Corp"` vs `"Acme Ltd"`) merge together.
+- **Revisit if:** Brand disambiguation across holding companies is required.
+
+### T-26 · Delimited prompt-injection isolation and non-fatal batch failure handling
+- **Phase:** 3
+- **Status:** Implemented
+- **Decision:** Wrap every posting in `<posting ref="Pn">...</posting>` delimiters inside `build_analyse_batch_messages`, mark posting content strictly as untrusted data with zero tools bound to `analyse_batch`, discard unknown/duplicate `ref`s in Python, and catch `BudgetExceeded` / `LLMOutputError` / `LLMUnavailable` per batch to mark its postings `unanalysed` (`status="degraded"`) rather than failing the run.
+- **Alternatives:** Passing unescaped posting lists or aborting the entire graph if one batch fails validation.
+- **Why:** External job descriptions are untrusted text (prompt-injection risk); delimiter isolation + zero tools + strict schema + `ref` allowlisting contain untrusted inputs, and per-batch degradation ensures partial analytics survive mid-run budget limits or transient model parse errors.
+- **Cost / risk:** If all batches fail, `MarketStats` reports `0` relevant postings and `unanalysed_count == total_batched`.
+- **Revisit if:** Structured output failures exceed acceptable thresholds and require smaller fallback sub-batches.

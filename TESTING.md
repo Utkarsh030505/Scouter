@@ -1,21 +1,23 @@
 # Testing Strategy
 
-> **Status:** Phase 2 complete (45 offline unit and graph tests passing; 0 live calls in default `pytest`).
+> **Status:** Phase 3 complete (61 offline unit and graph tests passing; 0 live calls in default `pytest`).
 
 ## Test Pyramid
 
 - **Default (`pytest`)**: Offline only (`-m 'not live'`). Uses scripted fake LLM gateways, `respx` HTTP mocks, `FixtureProvider`, test-only synthetic generators, and real LangGraph `MemorySaver`. Zero network or live LLM calls.
 - **Unit tests (`tests/unit/`)**:
-  - `test_schemas_and_providers.py`: `Settings` per-node thinking levels, `Posting.has_disclosed_salary`, Adzuna row mapping (`salary_is_predicted` as `"0"`/`0`/`"1"`/`1`/`None`, HTML/control stripping, malformed rows), `FixtureProvider`, `AdzunaProvider` record/replay + 429 + secret redaction, and `route_after_intake`.
-  - `test_llm_gateway.py`: structured-output repair retries ending in `HumanMessage`, `LLMOutputError` after 2 repairs, `BudgetExceeded`, 429 retry-delay backoff, and daily-quota fast fail (`LLMUnavailable`).
-  - `test_phase2_routing_reducer_tools.py`: `route_after_assess` branches and exact boundaries (`29/30` and `4/5`), `merge_dedupe` reducer (empty initial state, `id` dedupe, normalized `(title, company, location)` dedupe), `search_jobs` tool (clamping `results_per_page <= 50` and `page >= 1`, country coercion + run note, budget exhaustion and provider errors returning JSON strings with empty artifacts), `assess` title token matching (`plural 's'` stripping), `broaden` 2-rung ladder, and `AdzunaProvider` `respx` retries (`timeout`, `502 -> 200`, invalid JSON, `429` without `Retry-After`).
+  - `test_schemas_and_providers.py`: `Settings`, `Posting.has_disclosed_salary`, Adzuna row mapping (`salary_is_predicted` `"0"`/`0`/`"1"`/`1`/`None`, HTML/control stripping, malformed rows), `FixtureProvider`, `AdzunaProvider` record/replay + 429 + secret redaction, `route_after_intake`.
+  - `test_llm_gateway.py`: structured repair retries ending in `HumanMessage`, `LLMOutputError`, `BudgetExceeded`, 429 retry-delay backoff, daily-quota fast fail.
+  - `test_phase2_routing_reducer_tools.py`: `route_after_assess` boundaries (`29/30`, `4/5`), `merge_dedupe` reducer (empty state, `id`, normalized `(title, company, location)`), `search_jobs` clamping/coercion/error returns, `assess`, `broaden`, `AdzunaProvider` `respx` retries, and replay single-use fallback fidelity.
+  - `test_phase3_analytics.py`: salary median/P25/P75, plausibility floor + Tukey 3x IQR fence, `< 5` insufficient pay suppression, predicted and `<= 0` exclusions, relevant-postings disclosure denominator, skill canonicalization and once-per-posting counting, employer normalization, confidence boundaries (`9/10`, `29/30`) and `Medium` skills cap, and `<posting ref="...">` prompt delimiters.
 - **Graph tests (`tests/graph/`)**:
-  - `test_phase1_hitl.py`: clear path, `"Engineer, Texas"` `interrupt()` / `Command(resume=...)`, vague-answer round cap, and `cli.py` interrupt loop.
-  - `test_phase2_fetch_loop.py`: happy path parallel multi-page fetch (`>= 30` relevant), `fetch_agent` zero-tool-call deterministic fallback, extra-tool-call allotment dropping, exact 2x broadening then continuation with `"continued with 10 postings after 2 broadenings"` note, zero postings -> `insufficient_data` without crashing, partial tool error completing with partial postings, and `cli.py` node progress + fetch summary.
+  - `test_phase1_hitl.py`: clear path, `"Engineer, Texas"` `interrupt()` / `Command(resume=...)`, vague-answer round cap, `cli.py` interrupt loop.
+  - `test_phase2_fetch_loop.py`: happy path multi-page fetch, no-tool-call fallback, extra-call allotment drop, 2x broadening then continuation, zero postings -> `insufficient_data`, partial tool error, `cli.py` node progress + stats summary.
+  - `test_phase3_batches.py`: 340 synthetic postings capped to 300 across 6 `Send` batches, failing batch degraded with unanalysed postings while remaining batches complete, hallucinated/omitted refs handled safely, mid-run `BudgetExceeded` graceful degradation, and local-currency no-FX assumption.
   - `test_phase1_live.py` (`@pytest.mark.live`): opt-in live Gemini HITL check.
 - **Fixtures & Synthetic Data (`tests/fixtures/`)**:
   - `adzuna_in_sample.json` and `adzuna_us_sample.json`: 6 hand-trimmed postings each from Phase 0 smoke cache.
-  - `synthetic.py`: clearly labelled `SYNTHETIC` posting generator and `SyntheticJobsProvider` for multi-page and relevance-rate tests offline.
+  - `synthetic.py`: clearly labelled `SYNTHETIC` posting generator and `SyntheticJobsProvider`.
 
 ## Running Tests & Lint
 
