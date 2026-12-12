@@ -47,6 +47,7 @@ addopts = "-m 'not live'"
 target-version = "py311"
 line-length = 100
 src = ["src", "scripts", "tests"]
+extend-exclude = [".agents"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "UP", "B"]
