@@ -4,17 +4,18 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage
 from langgraph.checkpoint.memory import MemorySaver
+from tests.fixtures.synthetic import SyntheticJobsProvider, generate_synthetic_postings
 
 from scout.agent.graph import GraphDeps, build_graph
 from scout.config import Settings, ThinkingLevel
-from scout.domain.schemas import HiringRequest, IntakeResult
+from scout.domain.schemas import HiringRequest, IntakeResult, SearchPlan
 from scout.runner import resume_run, start_run
 
 
 class FakeIntakeLLMGateway:
-    """Deterministic scripted gateway returning pre-configured IntakeResult objects."""
+    """Deterministic scripted gateway returning IntakeResult plus stubbed Phase 2 fetch calls."""
 
     def __init__(self, results: list[IntakeResult]) -> None:
         self._results = list(results)
@@ -26,9 +27,48 @@ class FakeIntakeLLMGateway:
         messages: Sequence[BaseMessage],
         *,
         thinking: ThinkingLevel,
-    ) -> IntakeResult:
+    ) -> Any:
         self.calls.append({"schema": schema, "messages": list(messages), "thinking": thinking})
-        return self._results.pop(0)
+        if schema is IntakeResult:
+            return self._results.pop(0)
+        if schema is SearchPlan:
+            return SearchPlan(
+                title_variants=["Data Analyst", "Software Engineer", "Data Engineer"],
+                location_query="Bangalore",
+                max_days_old=30,
+                target_postings=150,
+            )
+        raise AssertionError(f"Unexpected schema {schema}")
+
+    def tool_call(
+        self,
+        messages: Sequence[BaseMessage],
+        tools: Sequence[Any],
+        *,
+        thinking: ThinkingLevel,
+    ) -> AIMessage:
+        return AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "name": "search_jobs",
+                    "args": {
+                        "country": "in",
+                        "what": "Data Analyst",
+                        "where": "Bangalore",
+                        "page": 1,
+                    },
+                    "id": "phase1_test_call",
+                    "type": "tool_call",
+                }
+            ],
+        )
+
+
+def _enough_provider() -> SyntheticJobsProvider:
+    return SyntheticJobsProvider(
+        generate_synthetic_postings(total=35, relevant_count=35, relevant_title="Data Analyst")
+    )
 
 
 def test_clear_request_runs_without_interrupt() -> None:
@@ -48,7 +88,8 @@ def test_clear_request_runs_without_interrupt() -> None:
         ]
     )
     graph = build_graph(
-        GraphDeps(settings=settings, llm_gateway=fake_llm), checkpointer=MemorySaver()
+        GraphDeps(settings=settings, llm_gateway=fake_llm, jobs_provider=_enough_provider()),
+        checkpointer=MemorySaver(),
     )
 
     result = start_run(graph, "Data Analyst, Bangalore")
@@ -86,7 +127,8 @@ def test_ambiguous_request_pauses_and_resumes_on_same_thread() -> None:
         ]
     )
     graph = build_graph(
-        GraphDeps(settings=settings, llm_gateway=fake_llm), checkpointer=MemorySaver()
+        GraphDeps(settings=settings, llm_gateway=fake_llm, jobs_provider=_enough_provider()),
+        checkpointer=MemorySaver(),
     )
 
     paused = start_run(graph, "Engineer, Texas")
@@ -118,7 +160,8 @@ def test_vague_answers_hit_round_cap_and_proceed_with_note() -> None:
     # Even if LLM keeps asking on round 2, intake enforces the round cap and proceeds.
     fake_llm = FakeIntakeLLMGateway([ambiguous, ambiguous, ambiguous])
     graph = build_graph(
-        GraphDeps(settings=settings, llm_gateway=fake_llm), checkpointer=MemorySaver()
+        GraphDeps(settings=settings, llm_gateway=fake_llm, jobs_provider=_enough_provider()),
+        checkpointer=MemorySaver(),
     )
 
     r1 = start_run(graph, "Engineer, Texas")
@@ -158,9 +201,10 @@ def test_cli_loops_on_interrupts(monkeypatch, capsys) -> None:
         ]
     )
     graph = build_graph(
-        GraphDeps(settings=settings, llm_gateway=fake_llm), checkpointer=MemorySaver()
+        GraphDeps(settings=settings, llm_gateway=fake_llm, jobs_provider=_enough_provider()),
+        checkpointer=MemorySaver(),
     )
-    monkeypatch.setattr(cli, "_build_default_graph", lambda *, offline: graph)
+    monkeypatch.setattr(cli, "_build_default_graph", lambda *, offline, jobs_mode=None: graph)
     answers = iter(["Data Engineer in Austin"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
 
