@@ -22,6 +22,13 @@ class RunResult:
     state: dict[str, Any] = field(default_factory=dict)
 
 
+def _build_config(thread_id: str, max_concurrency: int | None) -> dict[str, Any]:
+    config: dict[str, Any] = {"configurable": {"thread_id": thread_id}}
+    if max_concurrency is not None:
+        config["max_concurrency"] = max_concurrency
+    return config
+
+
 def _interrupt_to_run_result(
     thread_id: str, interrupts: Any, state: dict[str, Any]
 ) -> RunResult:
@@ -58,8 +65,10 @@ def _run_with_stream(
     input_data: Any,
     thread_id: str,
     on_node_update: NodeUpdateCallback,
+    *,
+    max_concurrency: int | None = None,
 ) -> RunResult:
-    config = {"configurable": {"thread_id": thread_id}}
+    config = _build_config(thread_id, max_concurrency)
     interrupts: Any = None
     for chunk in graph.stream(input_data, config=config, stream_mode="updates"):
         if not isinstance(chunk, dict):
@@ -83,10 +92,11 @@ def start_run(
     *,
     thread_id: str | None = None,
     on_node_update: NodeUpdateCallback | None = None,
+    max_concurrency: int | None = None,
 ) -> RunResult:
     """Start a new hiring brief run and return either an interrupt or final state."""
     tid = thread_id or str(uuid.uuid4())
-    config = {"configurable": {"thread_id": tid}}
+    config = _build_config(tid, max_concurrency)
     initial_state = {
         "raw_request": raw_request,
         "clarify_rounds": 0,
@@ -98,10 +108,17 @@ def start_run(
         "postings": [],
         "fetch_errors": [],
         "executed_queries": [],
+        "batch_results": [],
         "run_notes": [],
     }
     if on_node_update is not None:
-        return _run_with_stream(graph, initial_state, tid, on_node_update)
+        return _run_with_stream(
+            graph,
+            initial_state,
+            tid,
+            on_node_update,
+            max_concurrency=max_concurrency,
+        )
     raw_state = graph.invoke(initial_state, config=config)
     return _to_run_result(tid, raw_state)
 
@@ -112,11 +129,18 @@ def resume_run(
     answers: list[str],
     *,
     on_node_update: NodeUpdateCallback | None = None,
+    max_concurrency: int | None = None,
 ) -> RunResult:
     """Resume a paused run on the same thread_id with user answers."""
-    config = {"configurable": {"thread_id": thread_id}}
+    config = _build_config(thread_id, max_concurrency)
     cmd = Command(resume=answers)
     if on_node_update is not None:
-        return _run_with_stream(graph, cmd, thread_id, on_node_update)
+        return _run_with_stream(
+            graph,
+            cmd,
+            thread_id,
+            on_node_update,
+            max_concurrency=max_concurrency,
+        )
     raw_state = graph.invoke(cmd, config=config)
     return _to_run_result(thread_id, raw_state)

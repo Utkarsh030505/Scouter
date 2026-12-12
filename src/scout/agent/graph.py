@@ -9,16 +9,19 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 
+from scout.agent.nodes.analyse_batch import make_analyse_batch_node
 from scout.agent.nodes.assess import assess
 from scout.agent.nodes.broaden import broaden
 from scout.agent.nodes.clarify import clarify
+from scout.agent.nodes.compute_stats import make_compute_stats_node
 from scout.agent.nodes.execute_tool_calls import make_execute_tool_calls_node
 from scout.agent.nodes.fetch_agent import make_fetch_agent_node
 from scout.agent.nodes.insufficient import insufficient
 from scout.agent.nodes.intake import make_intake_node
+from scout.agent.nodes.plan_batches import make_plan_batches_node
 from scout.agent.nodes.plan_search import make_plan_search_node
-from scout.agent.nodes.report_fetch_summary import make_report_fetch_summary_node
-from scout.agent.routing import route_after_assess, route_after_intake
+from scout.agent.nodes.report_stats import report_stats
+from scout.agent.routing import route_after_assess, route_after_intake, route_batches
 from scout.agent.state import ScoutState
 from scout.config import Settings
 from scout.infra.jobs.base import JobsProvider
@@ -40,10 +43,17 @@ def make_checkpointer() -> MemorySaver:
     """Create a MemorySaver that explicitly registers domain Pydantic schema types."""
     serde = JsonPlusSerializer(
         allowed_msgpack_modules=[
+            ("scout.domain.schemas", "BatchAnalysis"),
+            ("scout.domain.schemas", "DemandStats"),
+            ("scout.domain.schemas", "EmployerCount"),
             ("scout.domain.schemas", "HiringRequest"),
-            ("scout.domain.schemas", "QAPair"),
-            ("scout.domain.schemas", "SearchPlan"),
+            ("scout.domain.schemas", "MarketStats"),
             ("scout.domain.schemas", "Posting"),
+            ("scout.domain.schemas", "PostingAnalysis"),
+            ("scout.domain.schemas", "QAPair"),
+            ("scout.domain.schemas", "SalaryStats"),
+            ("scout.domain.schemas", "SearchPlan"),
+            ("scout.domain.schemas", "SkillCount"),
         ]
     )
     return MemorySaver(serde=serde)
@@ -75,9 +85,12 @@ def build_graph(
     )
     builder.add_node("assess", assess)
     builder.add_node("broaden", broaden)
+    builder.add_node("plan_batches", make_plan_batches_node(deps.settings))
     builder.add_node(
-        "plan_batches", make_report_fetch_summary_node(deps.settings)
+        "analyse_batch", make_analyse_batch_node(deps.llm_gateway, deps.settings)
     )
+    builder.add_node("compute_stats", make_compute_stats_node(deps.settings))
+    builder.add_node("report_stats", report_stats)
     builder.add_node("insufficient", insufficient)
 
     builder.add_edge(START, "intake")
@@ -108,7 +121,14 @@ def build_graph(
         },
     )
     builder.add_edge("broaden", "fetch_agent")
-    builder.add_edge("plan_batches", END)
+    builder.add_conditional_edges(
+        "plan_batches",
+        route_batches,
+        ["analyse_batch", "compute_stats"],
+    )
+    builder.add_edge("analyse_batch", "compute_stats")
+    builder.add_edge("compute_stats", "report_stats")
+    builder.add_edge("report_stats", END)
     builder.add_edge("insufficient", END)
 
     return builder.compile(checkpointer=checkpointer or make_checkpointer())

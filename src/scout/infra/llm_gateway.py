@@ -101,6 +101,7 @@ class LLMGateway:
     ) -> None:
         self._settings = settings
         self._calls_used = 0
+        self._repair_retries = 0
         self._sleep = sleep_fn
         self._track_daily = track_daily_calls
         rps = max(0.01, settings.gemini_max_rpm / 60.0)
@@ -115,6 +116,10 @@ class LLMGateway:
     @property
     def calls_used(self) -> int:
         return self._calls_used
+
+    @property
+    def repair_retries(self) -> int:
+        return self._repair_retries
 
     def _default_model_builder(
         self, thinking: ThinkingLevel, rate_limiter: InMemoryRateLimiter
@@ -232,6 +237,13 @@ class LLMGateway:
                 last_error = f"Unexpected structured output container: {type(outcome).__name__}"
 
             if repair_idx < max_repairs:
+                self._repair_retries += 1
+                logger.warning(
+                    "Structured output validation failed for %s; repair retry %d/%d",
+                    schema.__name__,
+                    repair_idx + 1,
+                    max_repairs,
+                )
                 # Gemini rejects calls ending with a model role; always append a HumanMessage.
                 conversation.append(
                     HumanMessage(

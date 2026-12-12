@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Literal
 
+from langgraph.types import Send
+
 from scout.agent.state import ScoutState
 
 
@@ -36,3 +38,22 @@ def route_after_assess(
     if relevant >= min_postings_for_brief:
         return "plan_batches"
     return "insufficient"
+
+
+def route_batches(state: ScoutState) -> list[Send] | Literal["compute_stats"]:
+    """Fan out one Send per posting batch to `analyse_batch`, or go straight to stats."""
+    batches = list(state.get("batches", []))
+    if not batches:
+        return "compute_stats"
+    request = state["request"]
+    return [
+        Send(
+            "analyse_batch",
+            {
+                "batch_id": idx,
+                "request": request,
+                "batch_postings": batch,
+            },
+        )
+        for idx, batch in enumerate(batches)
+    ]

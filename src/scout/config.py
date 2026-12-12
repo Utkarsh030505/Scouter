@@ -37,19 +37,21 @@ COUNTRY_CURRENCY: dict[str, str] = {
 }
 
 DEFAULT_SALARY_PLAUSIBILITY_FLOORS: dict[str, float] = {
-    "AUD": 25_000.0,
-    "BRL": 18_000.0,
-    "CAD": 22_000.0,
-    "CHF": 30_000.0,
-    "EUR": 12_000.0,
-    "GBP": 14_000.0,
-    "INR": 120_000.0,
-    "MXN": 60_000.0,
-    "NZD": 25_000.0,
-    "PLN": 36_000.0,
-    "SGD": 18_000.0,
-    "USD": 15_000.0,
-    "ZAR": 80_000.0,
+    # Annual local-currency floors chosen below typical full-time entry wages
+    # to catch hourly/monthly figures (e.g. $45/hr or INR 25k/mo) without dropping valid salaries.
+    "AUD": 25_000.0,  # ~AUD 13/hr full-time equivalent floor
+    "BRL": 18_000.0,  # ~BRL 1,500/mo annual minimum-wage boundary
+    "CAD": 22_000.0,  # ~CAD 11/hr full-time equivalent floor
+    "CHF": 30_000.0,  # catches monthly CHF figures (<3k/mo)
+    "EUR": 12_000.0,  # catches monthly EUR figures (<1k/mo) across EU markets
+    "GBP": 14_000.0,  # catches day-rate/monthly leaks in UK postings
+    "INR": 120_000.0,  # catches monthly INR figures (e.g. 25,000-80,000/mo)
+    "MXN": 60_000.0,  # catches monthly MXN postings (<5k/mo)
+    "NZD": 25_000.0,  # catches hourly/monthly NZD leaks
+    "PLN": 36_000.0,  # catches monthly PLN salaries (<3k/mo)
+    "SGD": 18_000.0,  # catches monthly SGD salaries (<1.5k/mo)
+    "USD": 15_000.0,  # catches hourly rates ($15-$200/hr) and monthly stipends
+    "ZAR": 80_000.0,  # catches monthly ZAR salaries (<7k/mo)
 }
 
 
@@ -77,7 +79,7 @@ class Settings(BaseSettings):
     thinking_intake: ThinkingLevel = "medium"
     thinking_plan_search: ThinkingLevel = "medium"
     thinking_fetch_agent: ThinkingLevel = "medium"
-    thinking_analyse_batch: ThinkingLevel = "medium"
+    thinking_analyse_batch: ThinkingLevel = "minimal"
     thinking_write_brief: ThinkingLevel = "medium"
 
     # --- Adzuna Jobs API ---
@@ -106,7 +108,14 @@ class Settings(BaseSettings):
     default_target_postings: int = 150
     results_per_page: int = 50
     batch_size: int = 50
-    max_analyse_postings: int = 300
+    max_analyse_postings: int = Field(
+        default=300,
+        validation_alias=AliasChoices("MAX_POSTINGS_ANALYSED", "MAX_ANALYSE_POSTINGS"),
+    )
+    analyse_max_concurrency: int = Field(
+        default=3,
+        validation_alias=AliasChoices("MAX_CONCURRENCY", "ANALYSE_MAX_CONCURRENCY"),
+    )
     description_max_chars: int = 600
     confidence_low_below: int = 10
     confidence_high_min: int = 30

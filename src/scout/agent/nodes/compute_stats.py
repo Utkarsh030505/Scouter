@@ -1,0 +1,179 @@
+"""Compute-stats node: joins batch results and runs deterministic domain analytics."""
+from __future__ import annotations
+
+from typing import Any
+
+from scout.agent.state import ScoutState
+from scout.config import COUNTRY_CURRENCY, Settings
+from scout.domain.analytics.confidence import compute_confidence
+from scout.domain.analytics.demand import compute_demand_stats
+from scout.domain.analytics.salary import compute_salary_stats
+from scout.domain.analytics.skills import compute_skill_stats
+from scout.domain.schemas import (
+    BatchAnalysis,
+    ConfidenceLevel,
+    MarketStats,
+    MetricKey,
+    Posting,
+)
+
+
+def make_compute_stats_node(settings: Settings):
+    """Return the compute_stats node driven purely by deterministic domain analytics."""
+
+    def compute_stats(state: ScoutState) -> dict[str, Any]:
+        request = state["request"]
+        batches: list[list[Posting]] = list(state.get("batches", []))
+        batch_results: list[BatchAnalysis] = sorted(
+            state.get("batch_results", []), key=lambda b: b.batch_id
+        )
+        all_unique_postings = list(state.get("postings", []))
+
+        by_batch_id: dict[int, BatchAnalysis] = {b.batch_id: b for b in batch_results}
+
+        relevant_postings: list[Posting] = []
+        seen_relevant_ids: set[str] = set()
+        raw_skills_by_id: dict[str, list[str]] = {}
+        total_batched = 0
+        unanalysed_count = 0
+        failed_batches = 0
+
+        for batch_id, batch in enumerate(batches):
+            total_batched += len(batch)
+            ref_to_posting = {f"P{idx + 1}": p for idx, p in enumerate(batch)}
+            analysis = by_batch_id.get(batch_id)
+            if analysis is None:
+                failed_batches += 1
+                unanalysed_count += len(batch)
+                continue
+            if analysis.failed:
+                failed_batches += 1
+            unanalysed_count += len(analysis.unanalysed_refs)
+            for item in analysis.items:
+                posting = ref_to_posting.get(item.ref)
+                if posting is None:
+                    continue
+                if item.relevant and posting.id not in seen_relevant_ids:
+                    seen_relevant_ids.add(posting.id)
+                    relevant_postings.append(posting)
+                    raw_skills_by_id[posting.id] = list(item.skills)
+
+        country_code = (request.country_code or "").lower()
+        local_currency = COUNTRY_CURRENCY.get(country_code, "USD")
+        floor = settings.salary_plausibility_floors.get(local_currency, 10_000.0)
+
+        demand_stats, demand_ev = compute_demand_stats(
+            relevant_postings, total_analysed=total_batched
+        )
+        salary_stats, salary_ev, salary_consistent = compute_salary_stats(
+            relevant_postings,
+            currency=local_currency,
+            plausibility_floor=floor,
+            min_disclosed=settings.min_disclosed_salaries,
+            consistency_max_spread=settings.salary_consistency_max_spread,
+        )
+        observed_variants: dict[str, set[str]] = {}
+        top_skills, skills_ev = compute_skill_stats(
+            relevant_postings, raw_skills_by_id, observed_variants=observed_variants
+        )
+
+        lead_skill_count = top_skills[0].n_postings if top_skills else 0
+        low_b = settings.confidence_low_below
+        high_m = settings.confidence_high_min
+
+        confidence_by_metric: dict[MetricKey, ConfidenceLevel] = {
+            "volume": compute_confidence(
+                demand_stats.relevant_count, low_below=low_b, high_min=high_m
+            ),
+            "recency": compute_confidence(
+                len(demand_ev["recency"]), low_below=low_b, high_min=high_m
+            ),
+            "employers": compute_confidence(
+                len(demand_ev["employers"]), low_below=low_b, high_min=high_m
+            ),
+            "pay_disclosure": compute_confidence(
+                demand_stats.relevant_count, low_below=low_b, high_min=high_m
+            ),
+            "salary_range": compute_confidence(
+                salary_stats.n_disclosed,
+                consistent=salary_consistent,
+                low_below=low_b,
+                high_min=high_m,
+            ),
+            # Skills come from ~500-char snippets only, so cap confidence at Medium.
+            "skills_top": compute_confidence(
+                lead_skill_count,
+                cap="Medium",
+                low_below=low_b,
+                high_min=high_m,
+            ),
+        }
+        postings_behind: dict[MetricKey, int] = {
+            "volume": demand_stats.relevant_count,
+            "recency": len(demand_ev["recency"]),
+            "employers": len(demand_ev["employers"]),
+            "pay_disclosure": demand_stats.relevant_count,
+            "salary_range": salary_stats.n_disclosed,
+            "skills_top": lead_skill_count,
+        }
+        evidence: dict[MetricKey, list[str]] = {
+            "volume": demand_ev["volume"][:50],
+            "recency": demand_ev["recency"][:50],
+            "employers": demand_ev["employers"][:50],
+            "pay_disclosure": demand_ev["volume"][:50],
+            "salary_range": salary_ev[:50],
+            "skills_top": skills_ev[:50],
+        }
+
+        stats = MarketStats(
+            demand=demand_stats,
+            salary=salary_stats,
+            top_skills=top_skills,
+            confidence_by_metric=confidence_by_metric,
+            postings_behind=postings_behind,
+            evidence=evidence,
+            unanalysed_count=unanalysed_count,
+            failed_batches=failed_batches,
+        )
+
+        run_notes = [
+            f"Postings analysed: {demand_stats.relevant_count} relevant of "
+            f"{total_batched} batched ({len(all_unique_postings)} unique fetched; "
+            f"unanalysed={unanalysed_count}).",
+            "Skills caveat: extracted from truncated ~500-char snippets "
+            "(lower bound; skill confidence capped at Medium).",
+            f"Predicted salaries excluded from pay statistics: {salary_stats.predicted_excluded}.",
+            f"Salary outliers dropped: {salary_stats.outliers_dropped} "
+            f"(below_floor={salary_stats.floor_dropped}, "
+            f"tukey_3x_iqr={salary_stats.tukey_dropped}).",
+        ]
+        if failed_batches > 0:
+            run_notes.append(
+                f"Failed analysis batches: {failed_batches} "
+                f"({unanalysed_count} posting(s) marked unanalysed)."
+            )
+        merged_examples = [
+            f"{sk.skill} <- {sorted(observed_variants.get(sk.skill, set()))}"
+            for sk in top_skills
+            if len(observed_variants.get(sk.skill, set())) > 1
+        ][:5]
+        if merged_examples:
+            run_notes.append(f"Merged skill variants: {'; '.join(merged_examples)}.")
+
+        new_assumptions: list[str] = []
+        existing_assumptions = set(state.get("assumptions", []))
+        if request.currency and request.currency.strip().upper() != local_currency:
+            currency_note = (
+                f"Requested currency {request.currency.upper()} differs from local "
+                f"{local_currency}; reporting annual {local_currency} without FX conversion."
+            )
+            run_notes.append(currency_note)
+            if currency_note not in existing_assumptions:
+                new_assumptions.append(currency_note)
+
+        update: dict[str, Any] = {"stats": stats, "run_notes": run_notes}
+        if new_assumptions:
+            update["assumptions"] = new_assumptions
+        return update
+
+    return compute_stats

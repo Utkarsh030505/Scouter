@@ -10,6 +10,16 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field
 
+MetricKey = Literal[
+    "volume",
+    "recency",
+    "employers",
+    "pay_disclosure",
+    "salary_range",
+    "skills_top",
+]
+ConfidenceLevel = Literal["Low", "Medium", "High"]
+
 
 class HiringRequest(BaseModel):
     """Normalized hiring parameters extracted from the user's request."""
@@ -72,3 +82,83 @@ class Posting(BaseModel):
         has_min = self.salary_min is not None and self.salary_min > 0
         has_max = self.salary_max is not None and self.salary_max > 0
         return has_min or has_max
+
+
+class PostingAnalysis(BaseModel):
+    """LLM-facing relevance and raw skill extraction for one posting in a batch."""
+
+    ref: str
+    relevant: bool
+    skills: list[str] = Field(default_factory=list, max_length=12)
+
+
+class BatchAnalysisResponse(BaseModel):
+    """LLM-facing wrapper returned by analyse_batch structured output."""
+
+    items: list[PostingAnalysis] = Field(default_factory=list)
+
+
+class BatchAnalysis(BaseModel):
+    """State-level record for one batch worker, tracking failures and missing refs."""
+
+    batch_id: int
+    items: list[PostingAnalysis] = Field(default_factory=list)
+    failed: bool = False
+    unanalysed_refs: list[str] = Field(default_factory=list)
+    error: str | None = None
+
+
+class EmployerCount(BaseModel):
+    """Normalized employer name paired with relevant posting count."""
+
+    name: str
+    count: int
+
+
+class DemandStats(BaseModel):
+    """Deterministic demand and recency metrics over LLM-relevant postings."""
+
+    relevant_count: int
+    total_analysed: int
+    median_age_days: float | None = None
+    share_last_7_days: float = 0.0
+    share_last_30_days: float = 0.0
+    top_employers: list[EmployerCount] = Field(default_factory=list)
+
+
+class SalaryStats(BaseModel):
+    """Deterministic annual compensation statistics in local currency (no FX)."""
+
+    currency: str
+    period: Literal["annual"] = "annual"
+    n_disclosed: int
+    disclosure_share: float
+    median: float | None = None
+    p25: float | None = None
+    p75: float | None = None
+    predicted_excluded: int = 0
+    outliers_dropped: int = 0
+    floor_dropped: int = 0
+    tukey_dropped: int = 0
+    insufficient_pay_data: bool = True
+
+
+class SkillCount(BaseModel):
+    """Canonicalized skill count and share across relevant analysed postings."""
+
+    skill: str
+    n_postings: int
+    share: float
+
+
+class MarketStats(BaseModel):
+    """Complete deterministic analytics snapshot plus evidence IDs per metric."""
+
+    demand: DemandStats
+    salary: SalaryStats
+    top_skills: list[SkillCount] = Field(default_factory=list)
+    confidence_by_metric: dict[MetricKey, ConfidenceLevel] = Field(default_factory=dict)
+    postings_behind: dict[MetricKey, int] = Field(default_factory=dict)
+    evidence: dict[MetricKey, list[str]] = Field(default_factory=dict)
+    unanalysed_count: int = 0
+    failed_batches: int = 0

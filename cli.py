@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import time
 from typing import Any
 
 from scout.agent.graph import GraphDeps, build_graph, make_checkpointer
@@ -39,13 +40,14 @@ def _build_default_graph(*, offline: bool, jobs_mode: JobsMode | None = None):
             call_budget=call_budget,
             description_max_chars=settings.description_max_chars,
         )
+    gateway = LLMGateway(settings)
     deps = GraphDeps(
         settings=settings,
-        llm_gateway=LLMGateway(settings),
+        llm_gateway=gateway,
         jobs_provider=provider,
         call_budget=call_budget,
     )
-    return settings, build_graph(deps, checkpointer=make_checkpointer())
+    return settings, gateway, build_graph(deps, checkpointer=make_checkpointer())
 
 
 def _print_node_progress(node_name: str, update: dict[str, Any]) -> None:
@@ -83,15 +85,30 @@ def _print_node_progress(node_name: str, update: dict[str, Any]) -> None:
         print(f"  [assess] prefilter_relevant={update.get('relevant_prefilter_count', 0)}")
     elif node_name == "broaden":
         print(f"  [broaden] attempt={update.get('fetch_attempts', '?')}")
-    elif node_name in ("plan_batches", "insufficient"):
+    elif node_name == "plan_batches":
+        batches = update.get("batches", [])
+        total = sum(len(b) for b in batches)
+        print(f"  [plan_batches] batches={len(batches)} postings={total}")
+    elif node_name == "analyse_batch":
+        res = (update.get("batch_results") or [None])[0]
+        if res is not None:
+            print(
+                f"  [analyse_batch] batch={res.batch_id} items={len(res.items)} "
+                f"unanalysed={len(res.unanalysed_refs)} failed={res.failed}"
+            )
+    elif node_name == "compute_stats":
+        stats = update.get("stats")
+        rel = stats.demand.relevant_count if stats else "?"
+        print(f"  [compute_stats] relevant={rel}")
+    elif node_name in ("report_stats", "insufficient"):
         print(f"  [{node_name}] status={update.get('status', '?')}")
     else:
         print(f"  [{node_name}]")
 
 
-def _print_summary(state: dict[str, Any]) -> None:
+def _print_summary(state: dict[str, Any], *, elapsed_s: float) -> None:
     req = state.get("request")
-    print("\n=== Scout Fetch Summary ===")
+    print(f"\n=== Scout Stats Summary ({elapsed_s:.1f}s) ===")
     print(f"Status: {state.get('status', 'unknown')}")
     if req is not None:
         print(
@@ -99,13 +116,45 @@ def _print_summary(state: dict[str, Any]) -> None:
             f"country_code={req.country_code!r}, work_mode={req.work_mode!r}"
         )
     print(
-        f"Postings: fetched={state.get('raw_fetched_count', 0)}, "
+        f"Fetch: fetched={state.get('raw_fetched_count', 0)}, "
         f"unique={len(state.get('postings', []))}, "
         f"prefilter_relevant={state.get('relevant_prefilter_count', 0)}, "
         f"attempts={state.get('fetch_attempts', 0)}, "
         f"calls_used={state.get('api_calls_used', 0)}, "
         f"errors={len(state.get('fetch_errors', []))}"
     )
+
+    stats = state.get("stats")
+    if stats is not None:
+        d = stats.demand
+        s = stats.salary
+        print(
+            f"Demand: relevant={d.relevant_count}/{d.total_analysed}, "
+            f"unanalysed={stats.unanalysed_count}, failed_batches={stats.failed_batches}, "
+            f"median_age_days={d.median_age_days}, "
+            f"7d={d.share_last_7_days:.0%}, 30d={d.share_last_30_days:.0%}"
+        )
+        if d.top_employers:
+            emps = ", ".join(f"{e.name} ({e.count})" for e in d.top_employers[:5])
+            print(f"Top employers: {emps}")
+        if s.insufficient_pay_data:
+            print(
+                f"Salary ({s.currency} annual): insufficient pay data "
+                f"(disclosed={s.n_disclosed}, share={s.disclosure_share:.0%}, "
+                f"predicted_excluded={s.predicted_excluded}, outliers_dropped={s.outliers_dropped})"
+            )
+        else:
+            print(
+                f"Salary ({s.currency} annual): n_disclosed={s.n_disclosed} "
+                f"({s.disclosure_share:.0%}), median={s.median:,.0f}, "
+                f"P25={s.p25:,.0f}, P75={s.p75:,.0f}, "
+                f"predicted_excluded={s.predicted_excluded}, outliers_dropped={s.outliers_dropped}"
+            )
+        if stats.top_skills:
+            print("Top skills:")
+            for sk in stats.top_skills[:10]:
+                print(f"  - {sk.skill}: {sk.n_postings} ({sk.share:.0%})")
+        print(f"Confidence: {stats.confidence_by_metric}")
 
     qa_history = state.get("qa_history") or []
     if qa_history:
@@ -159,20 +208,35 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     graph_bundle = _build_default_graph(offline=args.offline, jobs_mode=args.jobs_mode)
-    if isinstance(graph_bundle, tuple):
+    if isinstance(graph_bundle, tuple) and len(graph_bundle) == 3:
+        settings, gateway, graph = graph_bundle
+        max_concurrency = settings.analyse_max_concurrency
+    elif isinstance(graph_bundle, tuple):
         settings, graph = graph_bundle
+        gateway = None
+        max_concurrency = settings.analyse_max_concurrency
     else:
-        settings, graph = None, graph_bundle
+        settings, gateway, graph = None, None, graph_bundle
+        max_concurrency = 3
+
+    started = time.perf_counter()
     try:
         if settings is not None:
             mode_label = "fixture" if args.offline else settings.jobs_mode
             print(
                 f"Running Scout pipeline (jobs_mode={mode_label}, "
-                f"fetch_thinking={settings.thinking_fetch_agent})..."
+                f"fetch_thinking={settings.thinking_fetch_agent}, "
+                f"analyse_thinking={settings.thinking_analyse_batch}, "
+                f"max_concurrency={max_concurrency})..."
             )
         else:
             print("Running Scout pipeline...")
-        result = start_run(graph, raw_request, on_node_update=_print_node_progress)
+        result = start_run(
+            graph,
+            raw_request,
+            on_node_update=_print_node_progress,
+            max_concurrency=max_concurrency,
+        )
         while result.interrupted:
             round_label = f" (round {result.round})" if result.round else ""
             print(f"\nClarifying questions{round_label}:")
@@ -181,13 +245,23 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {idx}. {question}")
                 answers.append(input(f"  Answer {idx}: ").strip())
             result = resume_run(
-                graph, result.thread_id, answers, on_node_update=_print_node_progress
+                graph,
+                result.thread_id,
+                answers,
+                on_node_update=_print_node_progress,
+                max_concurrency=max_concurrency,
             )
     except (BudgetExceeded, LLMOutputError, LLMUnavailable) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    _print_summary(result.state)
+    elapsed_s = time.perf_counter() - started
+    _print_summary(result.state, elapsed_s=elapsed_s)
+    if gateway is not None:
+        print(
+            f"\nLLM run stats: calls={gateway.calls_used}, "
+            f"repair_retries={gateway.repair_retries}"
+        )
     return 0
 
 
