@@ -69,3 +69,57 @@ This log records significant architectural, operational, and scope decisions mad
 - **Why:** `scripts/smoke_jobs.py` observed: `in` (`Data Analyst`, `Bangalore`) returned 50/635 postings with description lengths 126–500 (median 500, 47/50 ending with `...`) and `salary_is_predicted="0"` on 50/50 (26/50 with salary > 0); `us` (`Software Engineer`, `Texas`) returned 50/9,173 postings with description lengths 500–500 (50/50 ending with `...`) and `salary_is_predicted="1"` on 43/50 vs `"0"` on 7/50 (all 50/50 had `salary > 0`, but only 7/50 were employer-disclosed). Both returned `salary_is_predicted` as `str`.
 - **Cost / risk:** Excluding predicted salaries reduces US disclosed sample sizes sharply (down to 14% in the smoke sample), increasing `Low` confidence or `n_disclosed < 5` pay suppressions; truncated 500-char snippets cap skill coverage as a lower bound.
 - **Revisit if:** Full-text job sources or higher disclosed-salary coverage become available later.
+
+### T-06 · Flat `StateGraph` with `TypedDict` state reducers and Pydantic payloads
+- **Phase:** 1
+- **Status:** Implemented
+- **Decision:** Model graph state as a flat `TypedDict` (`ScoutState`) using `operator.add` for append-only trails (`qa_history`, `assumptions`, `run_notes`) and typed Pydantic v2 models (`HiringRequest`, `QAPair`, `Posting`) for payloads.
+- **Alternatives:** Nested Pydantic `BaseModel` graph state or custom dictionary-merging nodes.
+- **Why:** LangGraph merges partial node update dicts natively with `TypedDict` + `Annotated[..., add]`, keeping every field traceable by reader/writer while preserving strict Pydantic validation at boundaries.
+- **Cost / risk:** Requires deduping repeated assumptions across `clarify -> intake` re-runs in `intake` so `operator.add` does not duplicate identical strings.
+- **Revisit if:** Parallel fan-in or state size demands custom state subgraphs.
+
+### T-07 · Explicit dependency injection via `GraphDeps` in `build_graph(deps)`
+- **Phase:** 1
+- **Status:** Implemented
+- **Decision:** Bundle collaborators (`Settings`, `LLMGateway`, optional `JobsProvider`) into `GraphDeps` and pass it into `build_graph(deps, checkpointer=...)` rather than importing singleton clients inside nodes.
+- **Alternatives:** Module-level singleton gateway/provider instances patched during tests.
+- **Why:** Allows unit and graph tests to inject deterministic fake LLM gateways and `FixtureProvider` without monkeypatching globals, and keeps `cli.py` / future `app.py` cleanly separated from agent logic.
+- **Cost / risk:** Node definitions use factory closures (`make_intake_node(deps.llm_gateway, deps.settings)`), adding slight boilerplate.
+- **Revisit if:** Graph wiring outgrows a handful of dependencies.
+
+### T-08 · `MemorySaver` checkpointer and zero-side-effect `clarify` interrupt node
+- **Phase:** 1
+- **Status:** Implemented
+- **Decision:** Compile the graph with LangGraph's `MemorySaver` (`InMemorySaver`) and keep `clarify` free of LLM/API calls before `interrupt({"questions": ..., "round": n})`.
+- **Alternatives:** Generating clarifying questions inside `clarify` or adding persistent SQLite/Postgres checkpointing.
+- **Why:** LangGraph re-executes the interrupted node from the top on `Command(resume=...)`; keeping question generation in `intake` avoids repeating LLM calls on resume and protects the 500 RPD Gemini quota. `MemorySaver` keeps setup zero-infra for single-process CLI/Streamlit sessions.
+- **Cost / risk:** Paused threads live only in memory for the life of the compiled graph process.
+- **Revisit if:** Multi-worker web deployment requires durable cross-process thread persistence.
+
+### T-09 · LLM-driven intake ambiguity policy with question and round caps
+- **Phase:** 1
+- **Status:** Implemented
+- **Decision:** Let `intake` (`IntakeResult` structured output) decide blocking ambiguity under a strict prompt policy (at most 3 one-sentence questions; ignore optional seniority/remote/currency; stop after `max_clarify_rounds=2` with Python-enforced cap and logged assumptions).
+- **Alternatives:** Deterministic regex rules for ambiguity or allowing open-ended clarification loops.
+- **Why:** Natural-language requests ("Engineer, Texas" vs "Data Analyst, Bangalore") vary widely in phrasing, making LLM classification far more accurate than heuristics, while hard caps (`max_questions=3`, `max_clarify_rounds=2`) guarantee bounded quota spend even on vague user replies.
+- **Cost / risk:** Costs 1 extra LLM call per clarification round; relies on prompt clarity to avoid unnecessary questions on clear inputs.
+- **Revisit if:** Live runs show false-positive interruptions on clear job titles or locations.
+
+### T-10 · Client-side 12 RPM rate limiter, run budget, and HumanMessage repair retries
+- **Phase:** 1
+- **Status:** Implemented
+- **Decision:** Wrap all Gemini structured calls in `LLMGateway` using one shared `InMemoryRateLimiter` (`0.2` RPS = 12 RPM), a `max_llm_calls_per_run=20` counter (`BudgetExceeded`), daily tracking in `.cache/llm_calls.json`, up to 2 schema-repair retries appending a `HumanMessage`, and fast-fail on daily quota 429s (`LLMUnavailable`).
+- **Alternatives:** Letting `ChatGoogleGenerativeAI` retry internally (`max_retries=6`) or ignoring message-role rules on retry.
+- **Why:** Gemini 3.5 Flash Lite enforces 15 RPM / 500 RPD and rejects requests whose final message has the model role; disabling internal SDK retries (`max_retries=0`) gives `LLMGateway` full control over per-run budget counting, human-role repair prompts, and immediate termination on daily quota exhaustion.
+- **Cost / risk:** Rate limiting at 12 RPM spaces multi-turn runs by ~5s between calls; if all 3 structured attempts fail, callers must handle `LLMOutputError` gracefully.
+- **Revisit if:** Tier limits increase or async streaming batch calls require higher concurrency.
+
+### T-11 · CLI-first adapter sharing `runner.py` ahead of Streamlit UI
+- **Phase:** 1
+- **Status:** Implemented
+- **Decision:** Implement `src/scout/runner.py` (`start_run`, `resume_run`, `RunResult`) and a minimal terminal adapter `cli.py` first, deferring the Streamlit UI to Phase 6.
+- **Alternatives:** Building Streamlit alongside Phase 1.
+- **Why:** `runner.py` isolates `__interrupt__` parsing and `thread_id` management so Phase 1 HITL can be verified immediately in the terminal and tests while keeping the Phase 6 UI thin and risk-free to cut if behind schedule.
+- **Cost / risk:** Interactive demos require terminal usage until Phase 6.
+- **Revisit if:** Phase 6 reaches UI build on schedule.
