@@ -5,6 +5,7 @@ import html
 import logging
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -164,6 +165,7 @@ class AdzunaProvider:
         self._budget = call_budget
         self._description_max_chars = description_max_chars
         self._transport = transport
+        self._served_cache_paths: set[Path] = set()
 
     def search(
         self,
@@ -190,33 +192,43 @@ class AdzunaProvider:
             "distance": distance,
         }
 
-        if self._use_cache and self._cache is not None:
-            cached = self._cache.load_exact(cache_key_params)
-            if cached is not None:
+        if self._cache is not None and (self._use_cache or self._mode == "replay"):
+            exact = self._cache.load_exact(cache_key_params)
+            if exact is not None:
+                cached_payload, cache_path = exact
+                self._served_cache_paths.add(cache_path)
                 logger.info("Adzuna cache hit for country=%s page=%d", country_clean, page)
                 return map_adzuna_response(
-                    cached,
+                    cached_payload,
                     description_max_chars=self._description_max_chars,
                     replayed_from_cache=True,
                 )
 
         if self._mode == "replay":
             if self._cache is not None:
-                fallback = self._cache.load_country_page_fallback(country_clean, page)
+                fallback = self._cache.load_country_page_fallback(
+                    country_clean,
+                    page,
+                    what=what,
+                    exclude_paths=self._served_cache_paths,
+                )
                 if fallback is not None:
+                    fallback_payload, cache_path = fallback
+                    self._served_cache_paths.add(cache_path)
                     logger.info(
-                        "Adzuna approximate cache replay for country=%s page=%d",
+                        "Adzuna approximate cache replay for country=%s page=%d file=%s",
                         country_clean,
                         page,
+                        cache_path.name,
                     )
                     return map_adzuna_response(
-                        fallback,
+                        fallback_payload,
                         description_max_chars=self._description_max_chars,
                         replayed_from_cache=True,
                         approximate_cache_match=True,
                     )
             raise ProviderError(
-                f"Replay mode enabled and no cached Adzuna response found for "
+                f"Replay mode enabled and no unserved cached Adzuna response found for "
                 f"country={country_clean}, page={page}."
             )
 
@@ -233,8 +245,9 @@ class AdzunaProvider:
             logger.info("Adzuna live call recorded; remaining before cap: %d", remaining)
             print(f"Adzuna live calls remaining before cap: {remaining}")
 
-        if self._use_cache and self._cache is not None:
-            self._cache.save(cache_key_params, payload)
+        if self._cache is not None:
+            saved_path = self._cache.save(cache_key_params, payload)
+            self._served_cache_paths.add(saved_path.resolve())
 
         return map_adzuna_response(
             payload, description_max_chars=self._description_max_chars

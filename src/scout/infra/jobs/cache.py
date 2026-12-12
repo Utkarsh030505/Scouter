@@ -68,23 +68,60 @@ class AdzunaDiskCache:
         digest = request_params_hash(params)
         return self._dir / f"{country}_p{page}_{digest}.json"
 
-    def load_exact(self, params: dict[str, Any]) -> dict[str, Any] | None:
+    def load_exact(
+        self,
+        params: dict[str, Any],
+        *,
+        exclude_paths: set[Path] | None = None,
+    ) -> tuple[dict[str, Any], Path] | None:
         path = self._file_for(params)
         if not path.exists():
             return None
+        resolved = path.resolve()
+        if exclude_paths and resolved in exclude_paths:
+            return None
         record = json.loads(path.read_text(encoding="utf-8"))
-        return record.get("response", record)
+        return record.get("response", record), resolved
 
-    def load_country_page_fallback(self, country: str, page: int) -> dict[str, Any] | None:
-        """Fallback in replay mode: find any cached response for the same country and page."""
+    def load_country_page_fallback(
+        self,
+        country: str,
+        page: int,
+        *,
+        what: str | None = None,
+        exclude_paths: set[Path] | None = None,
+    ) -> tuple[dict[str, Any], Path] | None:
+        """Fallback in replay mode: pick an unserved file for country/page, preferring `what`."""
         if not self._dir.exists():
             return None
         prefix = f"{country.lower()}_p{int(page)}_"
         matches = sorted(self._dir.glob(f"{prefix}*.json"))
         if not matches:
             return None
-        record = json.loads(matches[0].read_text(encoding="utf-8"))
-        return record.get("response", record)
+
+        excluded = exclude_paths or set()
+        candidates: list[tuple[Path, dict[str, Any]]] = []
+        for path in matches:
+            resolved = path.resolve()
+            if resolved in excluded:
+                continue
+            record = json.loads(path.read_text(encoding="utf-8"))
+            candidates.append((resolved, record))
+
+        if not candidates:
+            return None
+
+        target_what = (what or "").strip().lower()
+        if target_what:
+            for resolved, record in candidates:
+                recorded_what = str(
+                    (record.get("query") or {}).get("what", "")
+                ).strip().lower()
+                if recorded_what == target_what:
+                    return record.get("response", record), resolved
+
+        resolved, record = candidates[0]
+        return record.get("response", record), resolved
 
     def save(self, params: dict[str, Any], response: dict[str, Any]) -> Path:
         self._dir.mkdir(parents=True, exist_ok=True)

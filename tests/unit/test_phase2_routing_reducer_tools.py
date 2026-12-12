@@ -17,7 +17,7 @@ from scout.agent.tools import ToolRuntimeContext, make_search_jobs_tool
 from scout.domain.schemas import HiringRequest, Posting, SearchPlan
 from scout.infra.jobs.adzuna import AdzunaProvider
 from scout.infra.jobs.base import ProviderError, ProviderRateLimited
-from scout.infra.jobs.cache import AdzunaCallBudget
+from scout.infra.jobs.cache import AdzunaCallBudget, AdzunaDiskCache
 
 
 @pytest.mark.parametrize(
@@ -227,3 +227,92 @@ def test_adzuna_provider_retries_on_500_timeout_and_fails_on_invalid_json() -> N
         with pytest.raises(ProviderRateLimited) as exc_info:
             provider.search(country="in", what="Data Analyst", where="Bangalore")
         assert exc_info.value.retry_after is None
+
+
+def test_replay_fallback_serves_each_cached_page_at_most_once(tmp_path: Path) -> None:
+    cache = AdzunaDiskCache(tmp_path)
+    p1_params = {
+        "country": "in",
+        "what": "Data Analyst",
+        "where": "Bangalore",
+        "page": 1,
+        "results_per_page": 50,
+    }
+    p2_params = {
+        "country": "in",
+        "what": "Business Data Analyst",
+        "where": "Bangalore",
+        "page": 1,
+        "results_per_page": 50,
+    }
+    cache.save(
+        p1_params,
+        {"count": 2, "results": [{"id": "A1", "title": "Data Analyst"}]},
+    )
+    cache.save(
+        p2_params,
+        {"count": 2, "results": [{"id": "B1", "title": "Business Data Analyst"}]},
+    )
+
+    provider = AdzunaProvider(
+        app_id="",
+        app_key="",
+        mode="replay",
+        use_cache=True,
+        disk_cache=cache,
+    )
+    ctx = ToolRuntimeContext(expected_country="in", max_api_calls=4)
+    tool = make_search_jobs_tool(provider, ctx)
+
+    # Call 1 misses exact cache (max_days_old=30) -> prefers matching `what`
+    m1 = tool.invoke(
+        {
+            "name": "search_jobs",
+            "args": {
+                "country": "in",
+                "what": "Business Data Analyst",
+                "where": "Bangalore",
+                "page": 1,
+                "max_days_old": 30,
+            },
+            "id": "r1",
+            "type": "tool_call",
+        }
+    )
+    # Call 2 misses exact cache and `what` -> must get the OTHER unserved file, never B1 again
+    m2 = tool.invoke(
+        {
+            "name": "search_jobs",
+            "args": {
+                "country": "in",
+                "what": "Junior Data Analyst",
+                "where": "Bangalore",
+                "page": 1,
+                "max_days_old": 30,
+            },
+            "id": "r2",
+            "type": "tool_call",
+        }
+    )
+    # Third miss has no unserved pages left -> structured error string, empty artifact
+    m3 = tool.invoke(
+        {
+            "name": "search_jobs",
+            "args": {
+                "country": "in",
+                "what": "Analytics Engineer",
+                "where": "Bangalore",
+                "page": 1,
+                "max_days_old": 30,
+            },
+            "id": "r3",
+            "type": "tool_call",
+        }
+    )
+
+    ids_1 = {item["id"] for item in m1.artifact}
+    ids_2 = {item["id"] for item in m2.artifact}
+    assert ids_1 == {"B1"}  # preferred matching `what`
+    assert ids_2 == {"A1"}  # second call got distinct unserved file, never B1 twice
+    assert json.loads(m3.content)["error"] == "provider_error"
+    assert m3.artifact == []
