@@ -10,7 +10,13 @@ from tests.fixtures.synthetic import SyntheticJobsProvider, generate_synthetic_p
 
 from scout.agent.graph import GraphDeps, build_graph
 from scout.config import Settings, ThinkingLevel
-from scout.domain.schemas import HiringRequest, IntakeResult, SearchPlan
+from scout.domain.schemas import (
+    BatchAnalysisResponse,
+    HiringRequest,
+    IntakeResult,
+    PostingAnalysis,
+    SearchPlan,
+)
 from scout.runner import resume_run, start_run
 
 
@@ -37,6 +43,13 @@ class FakeIntakeLLMGateway:
                 location_query="Bangalore",
                 max_days_old=30,
                 target_postings=150,
+            )
+        if schema is BatchAnalysisResponse:
+            import re
+
+            refs = re.findall(r'<posting ref="(P\d+)">', str(messages[-1].content))
+            return BatchAnalysisResponse(
+                items=[PostingAnalysis(ref=r, relevant=True, skills=["SQL"]) for r in refs]
             )
         raise AssertionError(f"Unexpected schema {schema}")
 

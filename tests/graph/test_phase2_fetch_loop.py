@@ -10,7 +10,13 @@ from tests.fixtures.synthetic import SyntheticJobsProvider, generate_synthetic_p
 
 from scout.agent.graph import GraphDeps, build_graph
 from scout.config import Settings, ThinkingLevel
-from scout.domain.schemas import HiringRequest, IntakeResult, SearchPlan
+from scout.domain.schemas import (
+    BatchAnalysisResponse,
+    HiringRequest,
+    IntakeResult,
+    PostingAnalysis,
+    SearchPlan,
+)
 from scout.infra.jobs.base import ProviderRateLimited
 from scout.runner import start_run
 
@@ -43,6 +49,13 @@ class ScriptedPhase2LLMGateway:
             return self._intake
         if schema is SearchPlan:
             return self._plan
+        if schema is BatchAnalysisResponse:
+            import re
+
+            refs = re.findall(r'<posting ref="(P\d+)">', str(messages[-1].content))
+            return BatchAnalysisResponse(
+                items=[PostingAnalysis(ref=r, relevant=True, skills=["SQL"]) for r in refs]
+            )
         raise AssertionError(f"Unexpected schema {schema}")
 
     def tool_call(
@@ -329,6 +342,9 @@ def test_cli_prints_compact_node_progress_and_fetch_summary(monkeypatch, capsys)
     assert "[fetch_agent]" in out
     assert "[execute_tool_calls]" in out
     assert "[assess]" in out
-    assert "=== Scout Fetch Summary ===" in out
+    assert "[plan_batches]" in out
+    assert "[analyse_batch]" in out
+    assert "[compute_stats]" in out
+    assert "=== Scout Stats Summary" in out
     assert "unique=35" in out
 
