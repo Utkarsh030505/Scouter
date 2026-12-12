@@ -4,6 +4,15 @@ All notable changes to Talent Market Scout are documented by build phase.
 
 ## [Unreleased]
 
+### Phase 4 — Structured brief, grounding, render, and insufficient-data result
+- Completed Step 0 replay-cache reliability fix: removed `JOBS_CACHE` env gating from `.env.example`, `src/scout/config.py`, `src/scout/infra/jobs/adzuna.py`, and `cli.py` so `--jobs-mode live` always writes to `.cache/adzuna/`; added offline always-writes-cache test and re-recorded 2 clear `in` sample files (`6/17` live calls used, `unique=95` verified twice in replay).
+- Added volume honesty and title normalization (`DemandStats.total_matches_by_query`, `total_matches_label="keyword matches, upper bound"`, and normalized `top_titles` top 5) in `src/scout/domain/schemas.py`, `src/scout/domain/analytics/demand.py`, `src/scout/agent/tools.py`, and `src/scout/agent/nodes/execute_tool_calls.py`.
+- Updated `compute_stats` (`src/scout/agent/nodes/compute_stats.py`) with explicit per-metric `postings_behind` (`n_behind`) definitions and refined `ANALYSE_BATCH_SYSTEM_PROMPT` (`src/scout/agent/prompts.py`) to extract concrete tools/technologies/methods rather than broad category labels.
+- Added Phase 4 brief schemas (`InsightDraft`, `BriefDraft`, `Insight`, `SalaryBand`, `Recommendations`, `HiringOutlook`, `RunNotes`, `EvidencePosting`, `MarketBrief`) in `src/scout/domain/schemas.py` and updated `ScoutState` / `make_checkpointer()` in `src/scout/agent/state.py` and `src/scout/agent/graph.py`.
+- Implemented `write_brief` (`src/scout/agent/nodes/write_brief.py`), `insufficient` (`src/scout/agent/nodes/insufficient.py`), deterministic Markdown renderer `render_brief_markdown` (`src/scout/render.py`), and `write_brief_outputs` + `--out` CLI flag (`src/scout/runner.py`, `cli.py`) saving `brief.json`, `brief.md`, and optional `questions.md` to `outputs/<timestamp>/`.
+- Added 9 offline Phase 4 unit/graph tests (`tests/unit/test_phase4_brief_and_render.py`, `tests/graph/test_phase4_brief_graph.py`) bringing the offline suite to 71 tests; verified end-to-end replay run (`Data Analyst, Bangalore`: `calls=6, repair_retries=0`, `0` grounding warnings, `0` Adzuna live calls).
+- Updated `ARCHITECTURE.md`, `README.md`, `TESTING.md`, `SECURITY.md`, and `TRADEOFFS.md` (`T-27`–`T-36`).
+
 ### Phase 3 — Analytics and batch analysis
 - Fixed replay cache fidelity (`AdzunaDiskCache` and `AdzunaProvider`): approximate `(country, page)` fallback now serves each cached file at most once per run (preferring matching `what`, else any unserved file, else error string), and live responses always record to `.cache/adzuna/` when `disk_cache` is attached.
 - Added Phase 3 schemas (`PostingAnalysis`, `BatchAnalysisResponse`, `BatchAnalysis`, `DemandStats`, `SalaryStats`, `SkillCount`, `EmployerCount`, `MarketStats`) in `src/scout/domain/schemas.py`.

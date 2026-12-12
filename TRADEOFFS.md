@@ -258,3 +258,93 @@ This log records significant architectural, operational, and scope decisions mad
 - **Why:** External job descriptions are untrusted text (prompt-injection risk); delimiter isolation + zero tools + strict schema + `ref` allowlisting contain untrusted inputs, and per-batch degradation ensures partial analytics survive mid-run budget limits or transient model parse errors.
 - **Cost / risk:** If all batches fail, `MarketStats` reports `0` relevant postings and `unanalysed_count == total_batched`.
 - **Revisit if:** Structured output failures exceed acceptable thresholds and require smaller fallback sub-batches.
+
+### T-27 · Always persist live Adzuna responses (remove `JOBS_CACHE` flag)
+- **Phase:** 4 (Step 0)
+- **Status:** Implemented (supersedes cache toggle part of `T-04`)
+- **Decision:** Remove `JOBS_CACHE` from `.env.example`, `Settings`, `AdzunaProvider`, and `cli.py` so every `--jobs-mode live` fetch unconditionally writes its JSON response to `.cache/adzuna/` whenever a `disk_cache` is attached.
+- **Alternatives:** Retaining `JOBS_CACHE=0/1` as a runtime env toggle.
+- **Why:** Copying `.env.example` or setting `JOBS_CACHE=0` silently skipped cache writes during precious pending-activation live calls (`4/17` spent before Step 0), leaving replay runs incomplete. Recording every live call unconditionally guarantees replay fidelity (`unique=95` matched across both replay checks in Step 0).
+- **Cost / risk:** Disk cache files grow slowly during live runs (under git-ignored `.cache/adzuna/`).
+- **Revisit if:** Storage limits in a hosted deployment require TTL cache eviction.
+
+### T-28 · Volume honesty via `total_matches_by_query` upper bound and normalized `top_titles`
+- **Phase:** 4
+- **Status:** Implemented
+- **Decision:** Record Adzuna's raw `count` per executed query in `DemandStats.total_matches_by_query` (explicitly labelled `"keyword matches, upper bound"`) and extract normalized `top_titles` (top 5 of relevant postings) instead of extrapolating a city-wide hiring total from sample ratios.
+- **Alternatives:** Scaling Adzuna's total `count` by `relevant_count / total_analysed` to estimate total market size.
+- **Why:** Adzuna result ordering mixes relevance and recency, so extrapolating from pages 1–2 introduces unverified selection bias. Reporting `"Data Analyst | Bangalore | p1": 213` and `"Business Analyst | Bangalore | p1": 506` as explicit keyword upper bounds alongside verified `relevant_count=51 / 95` keeps scope honest.
+- **Cost / risk:** Stakeholders do not get a single extrapolated "total market size" headline number.
+- **Revisit if:** Full-corpus pagination beyond sample pages becomes available after API activation.
+
+### T-29 · Tightened concrete-skill extraction prompt (`analyse_batch` and `write_brief`)
+- **Phase:** 4
+- **Status:** Implemented
+- **Decision:** Instruct `analyse_batch` and `write_brief` to extract concrete tools, technologies, and methods (`SQL`, `Python`, `Power BI`, `Power Query`, `Apache Spark`, `Azure`, `Databricks`, `Dax`, `ETL`, `PL/SQL`, `SAS`) while explicitly excluding broad categories (`"AI"`, `"Business Intelligence"`, `"Data Analytics"`, `"Data Science"`).
+- **Alternatives:** Leaving skill granularity unrestricted or filtering broad categories only in `skill_aliases.json`.
+- **Why:** Step 0 replay extracted generic role labels (`AI: 5`, `Business Intelligence: 4`, `Data Analytics: 4`); shifting the prompt eliminated category bloat (`0` generic domain terms in the Phase 4 replay top skills) so recommendations remain actionable.
+- **Cost / risk:** True specialized tools whose names resemble broad concepts could occasionally be skipped by the extractor.
+- **Revisit if:** Hiring teams request macro competency buckets alongside tool lists.
+
+### T-30 · Two-schema brief generation (`BriefDraft` -> Python-assembled `MarketBrief`)
+- **Phase:** 4
+- **Status:** Implemented
+- **Decision:** Have `write_brief` generate `BriefDraft` (prose summary, `InsightDraft` statements citing valid `metric_key`s, grounded `suggested_title` verbatim from `top_titles`, `outlook` + stat-backed `outlook_reason`), reject invalid `metric_key` or ungrounded `suggested_title` via `HumanMessage` repair retries, and overwrite `confidence`, `postings_behind`, sensibly rounded `SalaryBand` (`None` if insufficient pay data), and `lead_skills` (top 5) in Python inside `MarketBrief`.
+- **Alternatives:** Asking Gemini to return the full `MarketBrief` directly and trusting its confidence tags and salary rounding.
+- **Why:** Gemini ignores `temperature` and must never originate confidence ratings, sample counts, or compensation figures; splitting draft prose (`BriefDraft`) from deterministic Python fields (`MarketBrief`) prevents ungrounded metric overrides and enforces `suggested_title in top_titles` and pay suppression when `n_disclosed < 5`.
+- **Cost / risk:** Up to 2 extra Gemini calls if the model invents a `metric_key` or title (`0` repair retries triggered in the Phase 4 replay check).
+- **Revisit if:** Structured output conformance changes require tighter enum constraints in the prompt.
+
+### T-31 · Explicit per-metric `postings_behind` (`n_behind`) definitions
+- **Phase:** 4
+- **Status:** Implemented
+- **Decision:** Standardize `postings_behind` in `compute_stats.py` by metric kind: `volume` and `employers` use relevant postings (`51`); `recency` uses dated relevant postings (`50`); proportion/share metrics (`pay_disclosure`, `skills_top`) use their base sample size (`51`); and `salary_range` uses disclosed salaries (`6`).
+- **Alternatives:** Reporting `total_analysed` (`95`) or `postings_unique` across every metric uniformly.
+- **Why:** Assigning each metric its true denominator makes confidence tags transparent and defensible (e.g., `salary_range` stays `Low` at `6 postings behind` even when `volume` is `High` at `51 postings behind`).
+- **Cost / risk:** Readers see slightly different sample counts across insights (`51` vs `50` vs `6`), explained directly in each insight's metadata line.
+- **Revisit if:** Additional filtered sub-metrics (such as remote-only pay bands) are introduced later.
+
+### T-32 · Demand-side hiring outlook rubric and mandatory caveat
+- **Phase:** 4
+- **Status:** Implemented
+- **Decision:** Constrain `HiringOutlook.rating` to `Favourable`, `Competitive`, or `Hard to fill` using demand-side rubric cues (`Favourable`: modest demand/aging ads; `Competitive`: multi-employer concentration/recent ads; `Hard to fill`: high recent demand or narrow niche/low post-broadening count), require `outlook_reason` to cite a `MarketStats` stat, and always include `"Outlook is based on demand-side signals only (no candidate supply data)."` in `RunNotes.outlook_caveat`.
+- **Alternatives:** Inferring candidate market liquidity or applicant competition without supply telemetry.
+- **Why:** Adzuna only exposes active job demand; pairing a structured stat-cited outlook with an explicit demand-only caveat avoids overclaiming labor supply conditions.
+- **Cost / risk:** "Competitive" refers strictly to hiring demand competitiveness unless a future source adds applicant-per-job data.
+- **Revisit if:** Candidate supply or application-volume datasets are integrated.
+
+### T-33 · Non-fatal numeric grounding verifier (`check_numeric_grounding`)
+- **Phase:** 4
+- **Status:** Implemented
+- **Decision:** Scan generated `summary`, `insights`, and `outlook_reason` text for numbers via `check_numeric_grounding`, allowing values derived from `MarketStats` and pipeline counts (including comma-formatted integers, percentages, rounded figures, and Indian `lakh`/`crore` phrasing), and append any mismatches as warnings to `RunNotes.degradations` without aborting or failing the run.
+- **Alternatives:** Hard-failing `write_brief` on any numeric mismatch, or omitting post-generation numeric verification.
+- **Why:** Provides an auditable safety net against hallucinated numbers (`0` warnings triggered in the Phase 4 replay brief) without discarding an otherwise valid report if benign phrasing or rounding differs slightly from regex heuristics.
+- **Cost / risk:** Novel textual multipliers outside commas/`%`/`lakh`/`crore` could trigger a false-positive warning in `degradations`.
+- **Revisit if:** Live runs surface false positives around regional currency units (`million`/`billion`).
+
+### T-34 · Deterministic fallback brief (`status="degraded"`) and no-LLM `insufficient_data` path
+- **Phase:** 4
+- **Status:** Implemented
+- **Decision:** When `write_brief` encounters `LLMOutputError`, `BudgetExceeded`, or `LLMUnavailable` (or exhausts repair retries), generate a templated `MarketBrief` directly from `MarketStats` with `status="degraded"` and a `RunNotes.degradations` entry; when `< 5` prefilter-relevant postings remain after 2 broadenings, `insufficient` outputs an honest `MarketBrief` + Markdown (`status="insufficient_data"`) with widening suggestions without calling the LLM.
+- **Alternatives:** Raising unhandled exceptions to exit the CLI or calling Gemini to apologize for empty search results.
+- **Why:** Preserves deterministic outputs (`brief.json` and `brief.md`) even under quota exhaustion or malformed structured outputs, and avoids spending Gemini tokens when local postings fail the minimum statistical bar.
+- **Cost / risk:** Degraded fallback prose reads as templated rather than tailored narrative.
+- **Revisit if:** Multi-provider LLM failover is added later.
+
+### T-35 · Deterministic Markdown renderer (`render.py`), evidence appendix, and `--out` layout
+- **Phase:** 4
+- **Status:** Implemented
+- **Decision:** Render `MarketBrief` to Markdown via pure deterministic Python (`render_brief_markdown` in `src/scout/render.py`) and persist `brief.json` (with `evidence` posting IDs per metric and compact `EvidencePosting` appendix of `id`, `title`, `company`, `url`), `brief.md`, and optional `questions.md` into `outputs/<UTC YYYYMMDD_HHMMSS>/` (or `--out`), keeping `outputs/` git-ignored except `samples/`.
+- **Alternatives:** Asking the LLM to format Markdown or embedding full 500-character descriptions in `brief.json`.
+- **Why:** Deterministic rendering guarantees every section (`Summary`, `Key Insights`, `Recommendations`, `Hiring Outlook`, `Market Metrics`, `Run Notes & Caveats`, `Evidence Map`, `Evidence Appendix`) matches `brief.json` byte-for-fact without hallucinated markdown formatting.
+- **Cost / risk:** Output visual style is fixed unless `render.py` templates or the Phase 6 Streamlit UI enhance presentation.
+- **Revisit if:** Executive HTML/PDF exports are added post-v1.
+
+### T-36 · Per-node thinking-level evidence across Phases 0–4
+- **Phase:** 4
+- **Status:** Implemented
+- **Decision:** Maintain explicit per-node `thinking_level` configuration (`THINKING_ANALYSE_BATCH="minimal"`, all other LLM nodes `"medium"`) in `config.py`/`.env.example`, and record runtime evidence across Phases 1–4.
+- **Alternatives:** Global uniform thinking level across all nodes or `"high"` reasoning throughout.
+- **Why:** End-to-end Phase 4 replay (`Data Analyst, Bangalore`, running all 5 LLM nodes at `"medium"` per local `.env` override) completed cleanly in `40.7s` wall-clock time (`48.87s` process time) with **`calls=6, repair_retries=0`** (`1` intake, `1` plan_search, `1` fetch_agent, `2` analyse_batch, `1` write_brief), `0` grounding warnings, and consistent clean outputs across both `"minimal"` and `"medium"` batch configurations. Under the 12 RPM client-side rate limiter (`0.2` RPS), call spacing (`~5s` per outbound call) dominates runtime more than `"minimal"` vs `"medium"` thinking latency on small runs, while `"minimal"` remains the recommended default for high-batch (`6`-batch) runs.
+- **Cost / risk:** Overriding `THINKING_ANALYSE_BATCH=medium` adds slight per-batch token overhead on 300-posting runs.
+- **Revisit if:** Gemini TPM/RPM limits change or `minimal` causes extraction misses on complex multi-role postings.

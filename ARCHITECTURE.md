@@ -1,17 +1,18 @@
 # Architecture
 
-> **Status:** Phase 3 complete (HITL intake, fetch/broadening loop, `Send` parallel batch analysis, deterministic analytics `compute_stats`, and `report_stats` stub).
+> **Status:** Phase 4 complete (HITL intake, fetch/broadening loop, `Send` parallel batch analysis, deterministic analytics, structured brief assembly with grounding/fallback, `insufficient_data` path, and deterministic JSON/Markdown outputs).
 
 ## Layering
 
 Dependencies point strictly inward:
 
-- `src/scout/domain/`: Pydantic v2 schemas (`HiringRequest`, `IntakeResult`, `QAPair`, `SearchPlan`, `Posting`, `PostingAnalysis`, `BatchAnalysis`, `MarketStats`, etc.) and pure deterministic analytics (`domain/analytics/`: `demand.py`, `salary.py`, `skills.py`, `confidence.py`, `skill_aliases.json`) — zero I/O and zero LangGraph imports.
+- `src/scout/domain/`: Pydantic v2 schemas (`HiringRequest`, `IntakeResult`, `QAPair`, `SearchPlan`, `Posting`, `PostingAnalysis`, `BatchAnalysis`, `MarketStats`, `BriefDraft`, `InsightDraft`, `MarketBrief`, `Insight`, `SalaryBand`, `Recommendations`, `HiringOutlook`, `RunNotes`, `EvidencePosting`, `TitleCount`) and pure deterministic analytics (`domain/analytics/`: `demand.py`, `salary.py`, `skills.py`, `confidence.py`, `skill_aliases.json`) — zero I/O and zero LangGraph imports.
 - `src/scout/infra/`: Configuration (`config.py`), `LLMGateway` (`structured`, `tool_call`), and `JobsProvider` implementations (`AdzunaProvider`, `FixtureProvider`, `AdzunaDiskCache`, `AdzunaCallBudget`).
-- `src/scout/agent/`: LangGraph `StateGraph` (`graph.py`), `ScoutState` + `merge_dedupe` (`state.py`), prompts (`prompts.py`), `@tool search_jobs` (`tools.py`), pure routing (`routing.py`), and node modules (`nodes/`).
-- `adapters` (`cli.py`, and `app.py` in Phase 6): Presentation only; delegates execution to `scout.runner`.
+- `src/scout/agent/`: LangGraph `StateGraph` (`graph.py`), `ScoutState` + `merge_dedupe` + `merge_dicts` (`state.py`), prompts (`prompts.py`), `@tool search_jobs` (`tools.py`), pure routing (`routing.py`), and node modules (`nodes/`).
+- `src/scout/render.py` & `src/scout/runner.py`: Deterministic Markdown brief rendering and thread/output orchestration (`brief.json`, `brief.md`, `questions.md`).
+- Adapters (`cli.py`, and `app.py` in Phase 6): Presentation only; delegates execution to `scout.runner`.
 
-## Phase 3 Graph Diagram
+## Final Graph Diagram
 
 ```mermaid
 flowchart TD
@@ -31,8 +32,8 @@ flowchart TD
     plan_batches -- "Send x N batches (max_concurrency=3)" --> analyse_batch["analyse_batch (Send worker, thinking=minimal)"]
     plan_batches -- "0 batches" --> compute_stats
     analyse_batch -- "fan-in via add" --> compute_stats
-    compute_stats --> report_stats["report_stats (Phase 3 stub)"]
-    report_stats --> END([END])
+    compute_stats --> write_brief["write_brief (BriefDraft + Python assembly + fallback)"]
+    write_brief --> END([END])
     insufficient --> END
 ```
 
@@ -40,27 +41,30 @@ flowchart TD
 
 | Field | Type / Reducer | Written By | Read By |
 |---|---|---|---|
-| `raw_request` | `str` | `runner.start_run` | `intake` |
-| `request` | `HiringRequest` | `intake` | `plan_search`, `fetch_agent`, `execute_tool_calls`, `broaden`, `assess`, `compute_stats`, `insufficient` |
+| `raw_request` | `str` | `runner.start_run` | `intake`, `insufficient` |
+| `request` | `HiringRequest` | `intake` | `plan_search`, `fetch_agent`, `execute_tool_calls`, `broaden`, `assess`, `compute_stats`, `write_brief`, `insufficient` |
 | `needs_clarification` | `bool` | `intake` | `route_after_intake` |
 | `questions` | `list[str]` | `intake` | `clarify`, `runner`, `route_after_intake` |
-| `qa_history` | `Annotated[list[QAPair], add]` | `clarify` | `intake`, CLI / run notes |
+| `qa_history` | `Annotated[list[QAPair], add]` | `clarify` | `intake`, `write_brief`, `insufficient`, `runner.write_brief_outputs` |
 | `clarify_rounds` | `int` | `runner` (init), `clarify` (+1) | `intake`, `route_after_intake` |
-| `assumptions` | `Annotated[list[str], add]` | `intake`, `compute_stats` | CLI / run notes |
+| `assumptions` | `Annotated[list[str], add]` | `intake`, `compute_stats` | `write_brief`, `insufficient`, CLI / run notes |
 | `plan` | `SearchPlan` | `plan_search`, `broaden` | `fetch_agent`, `execute_tool_calls`, `assess`, `broaden` |
 | `fetch_ai_message` | `AIMessage` | `fetch_agent` | `execute_tool_calls` |
-| `postings` | `Annotated[list[Posting], merge_dedupe]` | `execute_tool_calls` | `assess`, `fetch_agent`, `plan_batches`, `compute_stats` |
-| `raw_fetched_count` | `Annotated[int, add]` | `execute_tool_calls` | CLI summary |
-| `relevant_prefilter_count` | `int` | `assess` | `route_after_assess`, `plan_batches` |
-| `fetch_attempts` | `int` | `runner` (init 0), `broaden` (+1) | `fetch_agent`, `execute_tool_calls`, `route_after_assess`, `plan_batches` |
-| `api_calls_used` | `int` | `runner` (init 0), `execute_tool_calls` | `fetch_agent`, `execute_tool_calls`, CLI summary |
-| `fetch_errors` | `Annotated[list[str], add]` | `execute_tool_calls` | CLI summary |
+| `postings` | `Annotated[list[Posting], merge_dedupe]` | `execute_tool_calls` | `assess`, `fetch_agent`, `plan_batches`, `compute_stats`, `write_brief`, `insufficient` |
+| `raw_fetched_count` | `Annotated[int, add]` | `execute_tool_calls` | `write_brief`, `insufficient` |
+| `relevant_prefilter_count` | `int` | `assess` | `route_after_assess`, `plan_batches`, `insufficient` |
+| `fetch_attempts` | `int` | `runner` (init 0), `broaden` (+1) | `fetch_agent`, `execute_tool_calls`, `route_after_assess`, `plan_batches`, `write_brief`, `insufficient` |
+| `api_calls_used` | `int` | `runner` (init 0), `execute_tool_calls` | `fetch_agent`, `execute_tool_calls` |
+| `fetch_errors` | `Annotated[list[str], add]` | `execute_tool_calls` | `write_brief`, `insufficient` |
 | `executed_queries` | `Annotated[list[str], add]` | `execute_tool_calls` | `fetch_agent` |
+| `total_matches_by_query` | `Annotated[dict[str, int], merge_dicts]` | `execute_tool_calls` | `compute_stats`, `insufficient` |
 | `batches` | `list[list[Posting]]` | `plan_batches` | `route_batches`, `compute_stats` |
 | `batch_results` | `Annotated[list[BatchAnalysis], add]` | `analyse_batch` (fan-in) | `compute_stats` |
-| `stats` | `MarketStats` | `compute_stats` | `report_stats` (Phase 4 `write_brief`), CLI summary |
-| `status` | `Literal["ok", "degraded", "insufficient_data"]` | `report_stats`, `insufficient` | CLI / runner caller |
-| `run_notes` | `Annotated[list[str], add]` | nodes (`intake`..`report_stats`) | CLI / runner caller |
+| `stats` | `MarketStats` | `compute_stats` | `write_brief` |
+| `brief` | `MarketBrief` | `write_brief`, `insufficient` | `runner.write_brief_outputs`, CLI |
+| `brief_markdown` | `str` | `write_brief`, `insufficient` | `runner.write_brief_outputs`, CLI |
+| `status` | `Literal["ok", "degraded", "insufficient_data"]` | `write_brief`, `insufficient` | CLI / runner caller |
+| `run_notes` | `Annotated[list[str], add]` | nodes (`intake`..`write_brief` / `insufficient`) | `write_brief`, `insufficient`, CLI |
 
 ## Nodes & Routing
 
@@ -70,11 +74,11 @@ flowchart TD
 | `clarify` | `interrupt()`, no LLM | Zero side effects before `interrupt()`; records `QAPair`s and increments `clarify_rounds` on resume. |
 | `plan_search` | LLM (`structured(SearchPlan)`) | Generates `<= 4` title variants, `location_query`, `max_days_old`, `target_postings`. |
 | `fetch_agent` | LLM (`tool_call([search_jobs])`) | Single tool-calling turn bounded by `API_CALLS_PER_ATTEMPT`; deterministic fallback on empty tool calls. |
-| `execute_tool_calls` | Python | Enforces attempt allotment, invokes `search_jobs` (`content_and_artifact`), merges via `merge_dedupe`. |
+| `execute_tool_calls` | Python | Enforces attempt allotment, invokes `search_jobs` (`content_and_artifact`), merges postings via `merge_dedupe` and match totals via `total_matches_by_query`. |
 | `assess` | Python | Counts title-token overlap (`relevant_prefilter_count`). |
 | `broaden` | Python | 2-rung broadening ladder (days/variants, then strip seniority/`what_or`/location+distance). |
 | `plan_batches` | Python | Sorts newest first, caps at `MAX_POSTINGS_ANALYSED=300`, chunks into `BATCH_SIZE=50` batches. |
-| `analyse_batch` | LLM (`Send` worker, `thinking=minimal`) | Classifies `relevant` and extracts `<= 12` raw skills per `<posting ref="Pn">`; marks omitted/failed refs unanalysed without crashing. |
-| `compute_stats` | Python (`domain/analytics/`) | Joins batch results back to `Posting.id`s, computes `DemandStats`, `SalaryStats`, canonicalized once-per-posting `SkillCount`s, confidence tags, and capped `evidence` map (`<= 50` IDs/metric). |
-| `report_stats` | Python (Phase 3 stub) | Sets `status="ok"` (or `"degraded"` if `failed_batches > 0`) and logs compact stats summary. Replaced in Phase 4. |
-| `insufficient` | Python | Sets `status="insufficient_data"` when `< 5` prefilter-relevant postings remain after 2 broadenings. |
+| `analyse_batch` | LLM (`Send` worker, `thinking=minimal`) | Classifies `relevant` and extracts `<= 12` concrete tools/skills per `<posting ref="Pn">`; marks omitted/failed refs unanalysed without crashing. |
+| `compute_stats` | Python (`domain/analytics/`) | Joins batch results back to `Posting.id`s, computes `DemandStats` (incl. `top_titles` & `total_matches_by_query`), `SalaryStats`, canonicalized once-per-posting `SkillCount`s, per-metric `postings_behind` + confidence tags, and capped `evidence` map (`<= 50` IDs/metric). |
+| `write_brief` | LLM (`structured(BriefDraft)`) + Python | Sends compact stats JSON + rubric (zero raw postings), repairs invalid `metric_key`/`suggested_title`, overwrites confidence/`postings_behind`/`SalaryBand`/`lead_skills` in Python, runs `check_numeric_grounding` warnings, falls back deterministically (`status="degraded"`) on failure/budget errors, and renders `brief_markdown`. |
+| `insufficient` | Python (no LLM) | Sets `status="insufficient_data"` when `< 5` prefilter-relevant postings remain after 2 broadenings and outputs an honest `MarketBrief` + Markdown with widening suggestions. |
