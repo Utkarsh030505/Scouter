@@ -1,0 +1,132 @@
+"""Central configuration loaded from environment variables and `.env`.
+
+All model names, per-node thinking levels, API caps, and analytics thresholds
+live here so no module hardcodes operational limits.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic import AliasChoices, Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ThinkingLevel = Literal["minimal", "low", "medium", "high"]
+JobsMode = Literal["live", "replay"]
+
+COUNTRY_CURRENCY: dict[str, str] = {
+    "at": "EUR",
+    "au": "AUD",
+    "be": "EUR",
+    "br": "BRL",
+    "ca": "CAD",
+    "ch": "CHF",
+    "de": "EUR",
+    "es": "EUR",
+    "fr": "EUR",
+    "gb": "GBP",
+    "in": "INR",
+    "it": "EUR",
+    "mx": "MXN",
+    "nl": "EUR",
+    "nz": "NZD",
+    "pl": "PLN",
+    "sg": "SGD",
+    "us": "USD",
+    "za": "ZAR",
+}
+
+DEFAULT_SALARY_PLAUSIBILITY_FLOORS: dict[str, float] = {
+    "AUD": 25_000.0,
+    "BRL": 18_000.0,
+    "CAD": 22_000.0,
+    "CHF": 30_000.0,
+    "EUR": 12_000.0,
+    "GBP": 14_000.0,
+    "INR": 120_000.0,
+    "MXN": 60_000.0,
+    "NZD": 25_000.0,
+    "PLN": 36_000.0,
+    "SGD": 18_000.0,
+    "USD": 15_000.0,
+    "ZAR": 80_000.0,
+}
+
+
+class Settings(BaseSettings):
+    """Typed application settings populated from `.env` and environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # --- Gemini LLM ---
+    gemini_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    )
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_max_rpm: int = 12
+    max_llm_calls_per_run: int = 20
+    gemini_daily_warn_threshold: int = 400
+    llm_timeout_seconds: float = 60.0
+
+    # Explicit thinking level per LLM node (do not rely on model defaults)
+    thinking_intake: ThinkingLevel = "medium"
+    thinking_plan_search: ThinkingLevel = "medium"
+    thinking_fetch_agent: ThinkingLevel = "medium"
+    thinking_analyse_batch: ThinkingLevel = "medium"
+    thinking_write_brief: ThinkingLevel = "medium"
+
+    # --- Adzuna Jobs API ---
+    adzuna_app_id: SecretStr | None = None
+    adzuna_app_key: SecretStr | None = None
+    adzuna_base_url: str = "https://api.adzuna.com/v1/api/jobs"
+    adzuna_max_rpm: int = 20
+    adzuna_timeout_seconds: float = 15.0
+    # Pending-activation defaults per section 12.1 (25 test calls total)
+    max_api_calls_per_run: int = 4
+    adzuna_call_cap: int = 17
+    adzuna_provider_retries: int = 0
+    jobs_mode: JobsMode = "replay"
+    jobs_cache: bool = True
+
+    # --- Storage ---
+    cache_dir: Path = Path(".cache")
+
+    # --- Graph & analytics thresholds ---
+    max_clarify_rounds: int = 2
+    max_questions: int = 3
+    max_fetch_attempts: int = 2
+    min_relevant_postings: int = 30
+    min_postings_for_brief: int = 5
+    default_target_postings: int = 150
+    results_per_page: int = 50
+    batch_size: int = 50
+    max_analyse_postings: int = 300
+    description_max_chars: int = 600
+    confidence_low_below: int = 10
+    confidence_high_min: int = 30
+    salary_consistency_max_spread: float = 0.5
+    min_disclosed_salaries: int = 5
+    salary_plausibility_floors: dict[str, float] = Field(
+        default_factory=lambda: dict(DEFAULT_SALARY_PLAUSIBILITY_FLOORS)
+    )
+
+    @property
+    def thinking_by_node(self) -> dict[str, ThinkingLevel]:
+        """Return explicit thinking levels keyed by graph node name."""
+        return {
+            "intake": self.thinking_intake,
+            "plan_search": self.thinking_plan_search,
+            "fetch_agent": self.thinking_fetch_agent,
+            "analyse_batch": self.thinking_analyse_batch,
+            "write_brief": self.thinking_write_brief,
+        }
+
+
+def get_settings() -> Settings:
+    """Create a fresh Settings instance from the current environment."""
+    return Settings()

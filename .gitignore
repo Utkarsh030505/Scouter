@@ -1,0 +1,26 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Plan and assessment docs (never commit)
+*.pdf
+*PROJECT_PLAN*.md
+*[Pp]roject_[Pp]lan*.md
+
+# Local caches (LLM call counter, optional Adzuna cache)
+.cache/
+
+# Python / tooling
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
