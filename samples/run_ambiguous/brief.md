@@ -18,7 +18,7 @@ In a sample of 93 postings from the last 30 days, 92 were true Software Engineer
 ## Recommendations
 
 - **Suggested Title:** Software Engineer
-- **Target Salary Band (USD, annual):** P25 USD 150,000 — Median USD 169,000 — P75 USD 188,000
+- **Target Salary Band (USD, annual):** P25 USD 150,000 — Median USD 169,000 — P75 USD 188,000 (based on 15 postings, Medium confidence)
 - **Lead Skills:** Java, Python, C/C++, Linux
 
 ## Hiring Outlook
@@ -51,6 +51,7 @@ In a sample of 93 postings from the last 30 days, 92 were true Software Engineer
 - **Pipeline Counts:** fetched=100, unique=93, analysed=93, relevant=92, unanalysed=0, failed_batches=0, fetch_attempts=0
 - **Pay Filters:** predicted_salaries_excluded=76, outliers_dropped=1
 - **Outlook Caveat:** Outlook is based on demand-side signals only (no candidate supply data).
+- **Pay Caveat:** Pay statistics reflect only the share of postings that disclose pay, which may skew to larger employers.
 - **Skills Caveat:** Skills were extracted from truncated ~500-character posting snippets (lower bound).
 - **Clarifications (Q&A):**
   1. Q: What specific engineering role are you looking for, such as Software Engineer, Mechanical Engineer, or DevOps Engineer? — A: Software Engineer
