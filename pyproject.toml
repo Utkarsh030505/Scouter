@@ -21,7 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ui = [
-    "streamlit",
+    "streamlit==1.68.0",
 ]
 dev = [
     "pytest==9.2.0",
