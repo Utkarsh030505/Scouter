@@ -137,6 +137,8 @@ def test_skill_canonicalization_and_once_per_posting_counting() -> None:
     assert canonicalize_skill("ml") == "Machine Learning"
     assert canonicalize_skill("MS Excel") == "Excel"
     assert canonicalize_skill("PowerBI") == "Power BI"
+    assert canonicalize_skill("C/C++") == "C++"
+    assert canonicalize_skill("cpp") == "C++"
     assert canonicalize_skill("DAX") == "DAX"
     assert canonicalize_skill("custom domain tool") == "Custom Domain Tool"
 

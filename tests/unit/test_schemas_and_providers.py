@@ -17,7 +17,7 @@ from scout.infra.jobs.cache import AdzunaCallBudget, AdzunaDiskCache
 from scout.infra.jobs.fixture import FixtureProvider
 
 
-def test_config_explicit_thinking_levels_per_node() -> None:
+def test_config_explicit_thinking_levels_and_repo_defaults() -> None:
     settings = Settings(_env_file=None)
     levels = settings.thinking_by_node
     assert set(levels) == {
@@ -29,6 +29,28 @@ def test_config_explicit_thinking_levels_per_node() -> None:
     }
     assert all(level == "medium" for level in levels.values())
     assert settings.lead_skill_min_postings == 3
+    assert settings.jobs_mode == "live"
+    assert settings.max_api_calls_per_run == 12
+    assert settings.api_calls_per_attempt == "4,3,3"
+    assert settings.adzuna_call_cap == 0
+    assert settings.adzuna_provider_retries == 2
+    assert settings.app_max_runs == 5
+
+
+def test_uncapped_adzuna_budget_and_fresh_missing_cache_dir(tmp_path: Path) -> None:
+    fresh_cache = tmp_path / "missing_parent" / ".cache"
+    assert not fresh_cache.exists()
+    budget = AdzunaCallBudget(fresh_cache, cap=0)
+    assert budget.is_capped is False
+    assert budget.used() == 0
+    assert budget.remaining() is None
+    budget.ensure_available()
+    assert budget.record_call() is None
+    assert budget.record_call() is None
+    assert budget.used() == 2
+    budget.ensure_available()
+    disk = AdzunaDiskCache(fresh_cache)
+    assert disk.load_country_page_fallback("in", 1) is None
 
 
 @pytest.mark.parametrize(

@@ -107,6 +107,66 @@ def test_search_jobs_tool_clamps_coerces_and_formats_summary(tmp_path: Path) -> 
     assert "replayed from cache" in msg.content
     assert len(msg.artifact) == 50
 
+    # Uncapped budget (cap=0) reports live calls used with (no cap)
+    uncapped_budget = AdzunaCallBudget(tmp_path / "uncapped", cap=0)
+    ctx_uncapped = ToolRuntimeContext(
+        expected_country="in",
+        max_api_calls=4,
+        call_budget=uncapped_budget,
+    )
+    tool_uncapped = make_search_jobs_tool(provider, ctx_uncapped)
+    m_unc = tool_uncapped.invoke(
+        {
+            "name": "search_jobs",
+            "args": {"country": "in", "what": "Data Analyst", "where": "Bangalore"},
+            "id": "call_uncapped",
+            "type": "tool_call",
+        }
+    )
+    assert "live calls used: 0 (no cap)" in m_unc.content
+
+    # Approximate replay sets used_approximate_replay + propagates note and CLI warning
+    import cli
+
+    from scout.agent.nodes.execute_tool_calls import (
+        APPROXIMATE_REPLAY_NOTE,
+        make_execute_tool_calls_node,
+    )
+    from scout.config import Settings
+    from scout.infra.jobs.base import SearchResult
+
+    class _ApproxProvider:
+        def search(self, **kwargs: object) -> SearchResult:
+            return SearchResult(
+                count=10,
+                postings=postings[:3],
+                replayed_from_cache=True,
+                approximate_cache_match=True,
+            )
+
+    from langchain_core.messages import AIMessage
+
+    exec_node = make_execute_tool_calls_node(_ApproxProvider(), Settings(_env_file=None))
+    exec_out = exec_node(
+        {
+            "request": HiringRequest(role="Data Analyst", location="Austin", country_code="us"),
+            "plan": SearchPlan(title_variants=["Data Analyst"], location_query="Austin"),
+            "fetch_ai_message": AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "search_jobs",
+                        "args": {"country": "us", "what": "Data Analyst", "where": "Austin"},
+                        "id": "approx1",
+                        "type": "tool_call",
+                    }
+                ],
+            ),
+        }
+    )
+    assert APPROXIMATE_REPLAY_NOTE in exec_out["run_notes"]
+    cli._print_node_progress("execute_tool_calls", exec_out)
+
 
 def test_search_jobs_tool_budget_and_error_handling() -> None:
     postings = generate_synthetic_postings(total=5, relevant_count=5)

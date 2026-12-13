@@ -175,7 +175,7 @@ def test_graph_no_tool_call_fallback_and_extra_calls_dropped() -> None:
         target_postings=100,
     )
     # First run: empty tool_calls triggers deterministic fallback (page 1)
-    settings = Settings(_env_file=None)
+    settings = Settings(_env_file=None, api_calls_per_attempt="2,1,1")
     llm_empty = ScriptedPhase2LLMGateway(
         intake=_clear_intake(),
         plan=plan,

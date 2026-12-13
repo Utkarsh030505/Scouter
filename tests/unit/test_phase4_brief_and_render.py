@@ -313,6 +313,7 @@ def test_render_brief_no_raw_floats_no_appendix_and_writes_evidence_md(tmp_path:
                 SkillCount(skill="DAX", n_postings=1, share=0.0196),
             ],
             singleton_skills_count=10,
+            confidence_by_metric={"salary_range": "Low"},
         ),
         run_notes=RunNotes(
             qa_history=[QAPair(question="Which role?", answer="Data Analyst")],
@@ -348,6 +349,7 @@ def test_render_brief_no_raw_floats_no_appendix_and_writes_evidence_md(tmp_path:
         "3 of 51 postings",
         "## Recommendations",
         "₹12.75 lakh (INR 1,275,000)",
+        "P75 ₹16.88 lakh (INR 1,688,000) (based on 6 postings, Low confidence)",
         "Thin evidence",
         "## Hiring Outlook",
         "## Market Metrics",
@@ -361,6 +363,8 @@ def test_render_brief_no_raw_floats_no_appendix_and_writes_evidence_md(tmp_path:
         "SQL: 5 of 51 (10%)",
         "11 other skills mentioned once",
         "## Run Notes & Caveats",
+        "Pay statistics reflect only the share of postings that disclose pay, "
+        "which may skew to larger employers.",
         "## Evidence",
         "[evidence.md](evidence.md)",
     ):
@@ -392,7 +396,7 @@ def test_render_brief_no_raw_floats_no_appendix_and_writes_evidence_md(tmp_path:
     assert "Job data from [Adzuna](https://www.adzuna.com)" in md
 
 
-def test_omit_tautological_30d_100_and_attribution_footer() -> None:
+def test_omit_30d_share_when_window_le_30_and_footer() -> None:
     brief = MarketBrief(
         role="Data Analyst",
         location="Bangalore",
@@ -423,18 +427,18 @@ def test_omit_tautological_30d_100_and_attribution_footer() -> None:
                 search_window_days=30,
                 median_age_days=9.0,
                 share_last_7_days=0.3714,
-                share_last_30_days=1.0,
+                share_last_30_days=0.85,
             ),
             salary=SalaryStats(currency="INR", n_disclosed=0, disclosure_share=0.0),
         ),
         run_notes=RunNotes(),
     )
     md_30 = render_brief_markdown(brief)
-    assert "last 30d: 100%" not in md_30
+    assert "last 30d:" not in md_30
     assert "posted in last 7d: 37%" in md_30
     assert "Job data from [Adzuna](https://www.adzuna.com)" in md_30
 
-    # When broadened (window > 30d), 100% within 30 days is genuinely informative and preserved
+    # When broadened (window > 30d), last-30d share is informative and preserved
     broadened_brief = brief.model_copy(
         update={
             "stats": brief.stats.model_copy(  # type: ignore[union-attr]
@@ -446,7 +450,81 @@ def test_omit_tautological_30d_100_and_attribution_footer() -> None:
             )
         }
     )
-    assert "last 30d: 100%" in render_brief_markdown(broadened_brief)
+    assert "last 30d: 85%" in render_brief_markdown(broadened_brief)
+
+
+def test_recency_postings_behind_not_capped_at_50_evidence_ids() -> None:
+    from tests.graph.test_phase4_brief_graph import ScriptedPhase4LLMGateway
+
+    from scout.agent.nodes.write_brief import make_write_brief_node
+
+    now = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
+    postings = [
+        Posting(
+            id=f"REC{i}",
+            title="Software Engineer",
+            company=f"Company {i % 20}",
+            created=now,
+            salary_min=150_000 if i < 12 else None,
+            salary_max=180_000 if i < 12 else None,
+        )
+        for i in range(72)
+    ]
+    batch_items = [
+        PostingAnalysis(ref=f"P{i + 1}", relevant=True, skills=["Python", "Java"])
+        for i in range(72)
+    ]
+    stats_out = make_compute_stats_node(Settings(_env_file=None))(
+        {
+            "request": HiringRequest(
+                role="Software Engineer", location="Austin, TX", country_code="us"
+            ),
+            "batches": [postings],
+            "batch_results": [BatchAnalysis(batch_id=0, items=batch_items)],
+            "postings": postings,
+        }
+    )
+    stats: MarketStats = stats_out["stats"]
+    assert len(stats.evidence["recency"]) == 50
+    assert stats.postings_behind["recency"] == 72
+
+    draft = BriefDraft(
+        summary=(
+            "In a sample of 72 postings, 72 were relevant. Disclosed pay spans USD 150,000 to "
+            "USD 180,000, and top skills include Python and Java."
+        ),
+        insights=[
+            InsightDraft(metric_key="recency", statement="All 72 sampled postings are fresh."),
+            InsightDraft(
+                metric_key="employers",
+                statement=(
+                    "Hiring spans 20 distinct employers; top two account for 8 of 72 "
+                    "sampled postings (11%)."
+                ),
+            ),
+        ],
+        suggested_title="Software Engineer",
+        outlook="Competitive",
+        outlook_reason="72 sampled postings across 20 distinct employers with 100% posted in 7d.",
+    )
+    wb_node = make_write_brief_node(
+        ScriptedPhase4LLMGateway(brief_responses=[draft]), Settings(_env_file=None)
+    )
+    wb_out = wb_node(
+        {
+            "request": HiringRequest(
+                role="Software Engineer", location="Austin, TX", country_code="us"
+            ),
+            "stats": stats,
+            "postings": postings,
+            "raw_fetched_count": 72,
+        }
+    )
+    brief: MarketBrief = wb_out["brief"]
+    rec_insight = next(i for i in brief.insights if i.metric_key == "recency")
+    assert rec_insight.postings_behind == 72
+    assert "72 postings behind" in wb_out["brief_markdown"]
+    assert "based on 12 postings, Medium confidence" in wb_out["brief_markdown"]
 
 
 def test_sanitize_url_and_real_recorded_cache_strips_utm_source(tmp_path: Path) -> None:

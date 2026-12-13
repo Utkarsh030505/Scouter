@@ -177,3 +177,59 @@ def test_rate_limit_retries_and_daily_quota_fast_fail() -> None:
         )
     assert sleeps == []
     assert daily_gateway.calls_used == 1
+
+
+def test_transient_503_unavailable_and_timeout_retries_with_budget() -> None:
+    sleeps: list[float] = []
+    valid = IntakeResult(
+        request=HiringRequest(role="Data Analyst", location="Bangalore", country_code="in"),
+        needs_clarification=False,
+        questions=[],
+        assumptions=[],
+    )
+    runnable = _FakeStructuredRunnable(
+        [
+            RuntimeError("503 UNAVAILABLE: service temporarily overloaded"),
+            valid,
+        ]
+    )
+    settings = Settings(_env_file=None, max_llm_calls_per_run=5)
+    gateway = LLMGateway(
+        settings,
+        model_builder=lambda thinking, limiter: _FakeChatModel(runnable),
+        sleep_fn=sleeps.append,
+        track_daily_calls=False,
+    )
+    res = gateway.structured(
+        IntakeResult,
+        [HumanMessage(content="Data Analyst, Bangalore")],
+        thinking="medium",
+    )
+    assert res.request.role == "Data Analyst"
+    assert gateway.calls_used == 2
+    assert len(sleeps) == 1
+    assert 1.0 <= sleeps[0] <= 2.0
+
+    # Retries at most 2 times on repeated timeouts/UNAVAILABLE, consuming budget, then raises
+    sleeps.clear()
+    failing = _FakeStructuredRunnable(
+        [
+            TimeoutError("read timed out"),
+            RuntimeError("503 Service Unavailable"),
+            TimeoutError("still timed out"),
+        ]
+    )
+    fail_gw = LLMGateway(
+        settings,
+        model_builder=lambda thinking, limiter: _FakeChatModel(failing),
+        sleep_fn=sleeps.append,
+        track_daily_calls=False,
+    )
+    with pytest.raises(LLMUnavailable, match="unavailable after 2 retries"):
+        fail_gw.structured(
+            IntakeResult,
+            [HumanMessage(content="Data Analyst, Bangalore")],
+            thinking="medium",
+        )
+    assert len(sleeps) == 2
+    assert fail_gw.calls_used == 3
