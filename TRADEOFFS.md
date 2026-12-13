@@ -535,6 +535,22 @@ This log records significant architectural, operational, and scope decisions mad
 - **Alternatives:** Raising a hard error on over-cap `target_postings` (unnecessarily interrupts users who simply aimed higher than `API_CALLS_PER_ATTEMPT * 50` allows).
 - **Reversibility:** High; centralized in `validate_and_apply_plan_edit` (`src/scout/agent/nodes/review_plan.py`).
 
+### Deployment Readiness (`deploy/streamlit`) — Streamlit Community Cloud
+
+#### T-61 — Target Streamlit Community Cloud over Render / self-managed containers
+- **Choice:** Ship `requirements.txt`, `.streamlit/secrets.toml.example`, `bridge_streamlit_secrets`, and `DEPLOYED=true` guards targeting Streamlit Community Cloud (`share.streamlit.io`) rather than maintaining a Dockerfile and Render/Fly web-service definition.
+- **Alternatives:** Deploying a containerized app on Render (adds Dockerfile maintenance, cold-start keepalives, and reverse-proxy TLS wiring for no extra capability in a single-user/small-demo Streamlit app).
+- **Reversibility:** High; the app uses standard pinned Python packages (`requirements.txt` synced with `pyproject.toml`), explicit env-var settings, and `app.py` as entrypoint, so migrating to Render or Cloud Run later requires only a 10-line Dockerfile.
+
+#### T-62 — Force `JOBS_MODE=replay` when `DEPLOYED=true` unless `ALLOW_LIVE_JOBS=true`
+- **Choice:** `apply_deployed_mode_policy()` enforces `jobs_mode="replay"` whenever `DEPLOYED=true` and `ALLOW_LIVE_JOBS` is false/unset, accompanied by a visible replay banner and mandatory `APP_PASSCODE` gating.
+- **Why:** Prevents accidental public quota depletion on a pending-activation or rate-limited Adzuna key while giving reviewers an explicit two-flag opt-in (`DEPLOYED=true` + `ALLOW_LIVE_JOBS=true`) when intentionally demoing live search.
+- **Limitation & Reversibility:** Because `.cache/` is git-ignored and Community Cloud containers start empty, forced replay on a fresh container shows a clean source-unavailable message unless `ALLOW_LIVE_JOBS=true` is enabled or cached payloads are present on disk.
+
+#### T-63 — Single-process runtime assumptions on Streamlit Community Cloud
+- **Choice:** Keep `MemorySaver` (ephemeral in-process checkpointing), `ScoutUIResources.active_threads` (`threading.Lock`), and `InMemoryRateLimiter` in a single Streamlit process rather than introducing Redis/Postgres infrastructure.
+- **Limitation & Reversibility:** Matches Streamlit Community Cloud's single-process container model cleanly, with paused/completed `?thread_id=` runs surviving browser refreshes while active and resetting cleanly if the app sleeps (~7 days inactivity) or reboots. Multi-worker scaling later remains clean via `make_checkpointer()` and the flight-lock helper boundary.
+
 ## Known Limitations
 
 1. **Sample-dependent LLM relevance:** Classification of adjacent job titles relies on Gemini reading truncated snippets and varies slightly across runs even on identical cached inputs.

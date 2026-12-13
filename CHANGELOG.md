@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased] — Streamlit Community Cloud Deployment Readiness (`deploy/streamlit`)
+
+- **Dependencies & Secrets (`requirements.txt`, `.gitignore`, `.streamlit/secrets.toml.example`, `ui_helpers.py`, `app.py`):**
+  - Added root [`requirements.txt`](requirements.txt) pinned identically to `pyproject.toml` runtime + `[ui]` dependencies plus `-e .`.
+  - Added `.streamlit/secrets.toml` to `.gitignore`, created [`.streamlit/secrets.toml.example`](.streamlit/secrets.toml.example), and added [`bridge_streamlit_secrets()`](src/scout/ui_helpers.py) so top-level `st.secrets` keys populate unset `os.environ` variables cleanly on Community Cloud before `Settings` loads.
+- **Deployed-Mode Guards (`config.py`, `ui_helpers.py`, `app.py`, `tests/unit/test_deployment_readiness.py`):**
+  - Added `DEPLOYED` and `ALLOW_LIVE_JOBS` settings, enforced mandatory non-empty `APP_PASSCODE` when `DEPLOYED=true`, forced `JOBS_MODE=replay` with a visible banner unless `ALLOW_LIVE_JOBS=true`, added credential-specific messages plus secret/path/query scrubbing inside `format_friendly_error()`, and verified with 5 unit + `AppTest` deployment guard tests.
+- **Documentation (`docs/DEPLOYMENT.md`, `README.md`, `SECURITY.md`, `TRADEOFFS.md`, `TESTING.md`):**
+  - Added [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) (`share.streamlit.io` steps, Python version policy, app wake/sleep, quotas, key rotation, and takedown), added `Live Demo` section in `README.md`, updated `SECURITY.md`, and recorded `T-61`–`T-63` in `TRADEOFFS.md`.
+
 ## [1.1.0] — 2026-12-14 (Stretch Items B1 & B3: Web UI HITL Clarification & Search-Plan Review)
 
 - **B1 — Checkpointer-driven UI & Interrupt Dispatcher (`clarify.py`, `runner.py`, `ui_helpers.py`, `app.py`, `cli.py`):**

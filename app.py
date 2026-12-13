@@ -20,11 +20,14 @@ from scout.runner import (
 from scout.ui_helpers import (
     ScoutUIResources,
     acquire_thread_flight,
+    apply_deployed_mode_policy,
+    bridge_streamlit_secrets,
     build_metrics_tables,
     build_plan_decision_from_inputs,
     build_ui_resources,
     confidence_chip_html,
     extract_clarify_round_cap_note,
+    extract_settings_secrets,
     format_adzuna_quota_text,
     format_friendly_error,
     format_node_status,
@@ -32,6 +35,7 @@ from scout.ui_helpers import (
     format_salary_recommendation,
     format_sample_basis,
     get_ui_resource_factory,
+    has_configured_passcode,
     is_thread_in_flight,
     load_theme_css,
     normalize_thread_id_param,
@@ -48,6 +52,7 @@ st.set_page_config(page_title="Talent Market Scout", layout="centered")
 def _get_resources(
     _factory: Callable[[], ScoutUIResources] | None = None,
 ) -> ScoutUIResources:
+    bridge_streamlit_secrets(getattr(st, "secrets", None))
     resolved = _factory or get_ui_resource_factory() or build_ui_resources
     return resolved()
 
@@ -105,7 +110,11 @@ def _execute_start(
                 expanded=False,
             )
         except Exception as exc:
-            st.session_state["fallback_error"] = (tid, format_friendly_error(exc))
+            secrets_tuple = extract_settings_secrets(res.settings)
+            st.session_state["fallback_error"] = (
+                tid,
+                format_friendly_error(exc, secrets_to_scrub=secrets_tuple),
+            )
             status_box.update(label="Run stopped", state="error", expanded=True)
         finally:
             release_thread_flight(res, tid)
@@ -140,7 +149,11 @@ def _execute_resume(res: ScoutUIResources, thread_id: str, resume_value: Any) ->
                 expanded=False,
             )
         except Exception as exc:
-            st.session_state["fallback_error"] = (thread_id, format_friendly_error(exc))
+            secrets_tuple = extract_settings_secrets(res.settings)
+            st.session_state["fallback_error"] = (
+                thread_id,
+                format_friendly_error(exc, secrets_to_scrub=secrets_tuple),
+            )
             status_box.update(label="Run stopped", state="error", expanded=True)
         finally:
             release_thread_flight(res, thread_id)
@@ -416,8 +429,10 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
     st.session_state.setdefault("is_running", False)
     st.session_state.setdefault("fallback_error", None)
 
+    bridge_streamlit_secrets(getattr(st, "secrets", None))
     res = _get_resources(resource_factory)
-    cfg = res.settings
+    cfg = apply_deployed_mode_policy(res.settings)
+    secrets_tuple = extract_settings_secrets(cfg)
     st.title("Talent Market Scout")
     st.caption("Evidence-backed hiring briefs grounded in sampled Adzuna postings.")
     with st.sidebar:
@@ -425,14 +440,36 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
         st.text(f"Jobs mode: {cfg.jobs_mode}")
         st.text(f"Adzuna calls: {format_adzuna_quota_text(res.call_budget)}")
         st.text(f"Session runs: {st.session_state['run_count']} / {cfg.app_max_runs}")
+        passcode_configured = has_configured_passcode(cfg)
         entered_code = (
             st.text_input("Passcode", type="password", key="passcode_input")
-            if cfg.app_passcode and cfg.app_passcode.get_secret_value()
+            if passcode_configured
             else ""
         )
+
+    if cfg.deployed and cfg.jobs_mode == "replay":
+        st.info(
+            "Deployed in replay mode — searches use pre-recorded postings "
+            "(0 live Adzuna API calls)."
+        )
+
+    if cfg.deployed and not passcode_configured:
+        st.error(
+            "Deployed mode requires APP_PASSCODE to be configured before starting analysis. "
+            "Set APP_PASSCODE in Streamlit secrets."
+        )
+        st.caption("Job data from [Adzuna](https://www.adzuna.com)")
+        return
+
     authorized = verify_passcode(cfg, entered_code)
     if not authorized:
-        st.warning("Enter the configured access passcode in the sidebar to continue.")
+        msg = (
+            "Incorrect access passcode. Please try again."
+            if entered_code
+            else "Enter the configured access passcode in the sidebar to continue."
+        )
+        st.warning(msg)
+        st.caption("Job data from [Adzuna](https://www.adzuna.com)")
         return
 
     active_thread_id = _sync_thread_id()
@@ -482,7 +519,7 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
 
     if inspection.phase == "error" or fallback_for_thread:
         err_text = (
-            format_friendly_error(inspection.error_message)
+            format_friendly_error(inspection.error_message, secrets_to_scrub=secrets_tuple)
             if inspection.phase == "error"
             else str(fallback_for_thread)
         )

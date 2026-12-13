@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import hmac
+import os
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -180,9 +181,67 @@ def is_thread_in_flight(resources: ScoutUIResources, thread_id: str | None) -> b
         return thread_id in resources.active_threads
 
 
+def bridge_streamlit_secrets(
+    secrets: Any,
+    *,
+    environ: MutableMapping[str, str] | None = None,
+) -> int:
+    """Copy unset scalar keys from `st.secrets` into `os.environ` safely."""
+    target = environ if environ is not None else os.environ
+    if secrets is None:
+        return 0
+    try:
+        keys = list(secrets.keys())
+    except Exception:
+        return 0
+    populated = 0
+    for key in keys:
+        if not isinstance(key, str) or not key.strip() or key in target:
+            continue
+        try:
+            val = secrets[key]
+        except Exception:
+            continue
+        if isinstance(val, bool):
+            target[key] = "true" if val else "false"
+            populated += 1
+        elif isinstance(val, (str, int, float)):
+            target[key] = str(val)
+            populated += 1
+    return populated
+
+
+def apply_deployed_mode_policy(settings: Settings) -> Settings:
+    """Force `jobs_mode='replay'` in deployed mode unless `allow_live_jobs=True`."""
+    if settings.deployed and not settings.allow_live_jobs and settings.jobs_mode != "replay":
+        return settings.model_copy(update={"jobs_mode": "replay"})
+    return settings
+
+
+def has_configured_passcode(settings: Settings) -> bool:
+    """Return True only when a non-empty `APP_PASSCODE` is configured."""
+    return bool(settings.app_passcode and settings.app_passcode.get_secret_value().strip())
+
+
+def extract_settings_secrets(settings: Settings) -> tuple[str, ...]:
+    """Collect configured non-empty secret strings so error formatters can scrub them."""
+    values: list[str] = []
+    for secret_field in (
+        settings.gemini_api_key,
+        settings.adzuna_app_id,
+        settings.adzuna_app_key,
+        settings.app_passcode,
+    ):
+        if secret_field is not None:
+            raw = secret_field.get_secret_value().strip()
+            if raw:
+                values.append(raw)
+    return tuple(values)
+
+
 def build_ui_resources() -> ScoutUIResources:
     """Construct settings, budget/cache provider, LLMGateway, and MemorySaver graph."""
-    settings = get_settings()
+    settings = apply_deployed_mode_policy(get_settings())
     app_id = settings.adzuna_app_id.get_secret_value() if settings.adzuna_app_id else ""
     app_key = settings.adzuna_app_key.get_secret_value() if settings.adzuna_app_key else ""
     call_budget = AdzunaCallBudget(settings.cache_dir, settings.adzuna_call_cap)
@@ -390,11 +449,45 @@ def extract_clarify_round_cap_note(state: dict[str, Any]) -> tuple[str | None, l
     return cap_note, assumptions
 
 
-def format_friendly_error(error: str | Exception | None) -> str:
-    """Map raw graph/provider/LLM errors to a safe, readable UI message."""
+_WIN_PATH_RE = re.compile(r"[A-Za-z]:\\[^\s'\"<>]+")
+_POSIX_PATH_RE = re.compile(r"(?<!\S)/(?:home|Users|app|mount|srv|tmp|var|etc|opt)/[^\s'\"<>]+")
+_QUERY_STR_RE = re.compile(r"\?[^\s'\"<>]+")
+
+
+def _scrub_sensitive_text(text: str, secrets: tuple[str, ...] = ()) -> str:
+    cleaned = text
+    for secret in secrets:
+        if secret:
+            cleaned = cleaned.replace(secret, "<REDACTED>")
+    cleaned = _QUERY_STR_RE.sub("", cleaned)
+    cleaned = _WIN_PATH_RE.sub("<path>", cleaned)
+    cleaned = _POSIX_PATH_RE.sub("<path>", cleaned)
+    return cleaned
+
+
+def format_friendly_error(
+    error: str | Exception | None,
+    *,
+    secrets_to_scrub: tuple[str, ...] = (),
+) -> str:
+    """Map raw graph/provider/LLM errors to a safe UI message without paths, keys, or traces."""
     raw = str(error or "").strip()
     exc_type = type(error).__name__ if isinstance(error, BaseException) else ""
     lowered = f"{exc_type} {raw}".lower()
+    if "gemini_api_key" in lowered or "google_api_key" in lowered:
+        return (
+            "Required LLM credentials are missing. "
+            "Configure GEMINI_API_KEY in secrets or .env before starting a run."
+        )
+    if (
+        "adzuna_app_id" in lowered
+        or "adzuna_app_key" in lowered
+        or "required in live mode" in lowered
+    ):
+        return (
+            "Required Adzuna credentials are missing for live mode. "
+            "Configure ADZUNA_APP_ID and ADZUNA_APP_KEY or switch to replay mode."
+        )
     if "budgetexceeded" in lowered or "budget" in lowered or "quota" in lowered or "429" in lowered:
         return (
             "LLM call budget or daily quota was reached before completing the analysis. "
@@ -422,7 +515,7 @@ def format_friendly_error(error: str | Exception | None) -> str:
         )
     if not raw:
         return "An unexpected error occurred during execution. Please try starting a new search."
-    cleaned = raw.splitlines()[0].strip().strip("\"'")
+    cleaned = _scrub_sensitive_text(raw.splitlines()[0].strip().strip("\"'"), secrets_to_scrub)
     if len(cleaned) > 240:
         cleaned = cleaned[:237].rstrip() + "..."
     return f"Run could not complete cleanly: {cleaned}"

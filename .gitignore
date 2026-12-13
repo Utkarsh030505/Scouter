@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+.streamlit/secrets.toml
 
 # Plan, design reference, and assessment docs (never commit)
 *.pdf

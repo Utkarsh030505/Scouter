@@ -2,7 +2,12 @@
 
 A human-in-the-loop LangGraph agent that turns a hiring request (role, location, optional details) into an evidence-backed market brief (JSON, Markdown, and Streamlit UI).
 
-> **Status:** `v1.1.0-dev` (B1 + B3 complete on `feature/b1-b3`) — CLI (`cli.py`), LangGraph HITL pipeline (`scout.agent`) with checkpointer-driven clarify & opt-in search plan review, Streamlit UI (`app.py`), Section 16 edge-case hardening, recorded samples (`samples/`), and technical docs ([docs/WRITEUP.md](docs/WRITEUP.md), [docs/INTERVIEW_NOTES.md](docs/INTERVIEW_NOTES.md)).
+> **Status:** `v1.1.0-dev` (`deploy/streamlit`: Streamlit Community Cloud deployment readiness on `main` `v1.1.0`) — CLI (`cli.py`), LangGraph HITL pipeline (`scout.agent`) with checkpointer-driven clarify & opt-in search plan review, Streamlit UI (`app.py`), Section 16 edge-case hardening, recorded samples (`samples/`), and technical docs ([docs/WRITEUP.md](docs/WRITEUP.md), [docs/INTERVIEW_NOTES.md](docs/INTERVIEW_NOTES.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+
+## Live Demo
+
+- **Hosted UI URL:** `https://<your-app-slug>.streamlit.app` *(placeholder — deploy from `main` via [share.streamlit.io](https://share.streamlit.io) following [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md))*
+- Access to deployed instances requires configuring `DEPLOYED=true` and `APP_PASSCODE` in Streamlit Secrets (never store passcodes or API keys in the repository; defaults to `JOBS_MODE=replay` unless `ALLOW_LIVE_JOBS=true`).
 
 ## Setup
 
@@ -46,6 +51,8 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 | `ADZUNA_PROVIDER_RETRIES` | `2` | Retries on transient Adzuna timeouts/`5xx` errors |
 | `APP_MAX_RUNS` | `5` | Maximum runs per Streamlit browser session |
 | `APP_PASSCODE` | unset | Optional constant-time access passcode protecting the Streamlit UI |
+| `DEPLOYED` | `false` | Enables deployed-mode guards (requires `APP_PASSCODE`; forces `JOBS_MODE=replay` unless `ALLOW_LIVE_JOBS=true`) |
+| `ALLOW_LIVE_JOBS` | `false` | Opt-in override letting a `DEPLOYED=true` instance run live Adzuna calls instead of forced `replay` |
 | `CACHE_DIR` | `.cache` | Directory for Adzuna cache files and call counters |
 | `REVIEW_PLAN` | `false` | Opt-in pause after `plan_search` to approve, edit, or cancel (`--review-plan` / UI checkbox) |
 | `MAX_PLAN_REVIEW_ROUNDS` | `2` | Maximum invalid plan-review re-prompts before proceeding with last valid plan |
@@ -150,10 +157,11 @@ See [samples/README.md](samples/README.md) for committed sample outputs:
 
 ## Project Documentation
 
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Streamlit Community Cloud deployment, secrets bridging, quota policy, key rotation, and takedown guide
 - [docs/WRITEUP.md](docs/WRITEUP.md) — 1-page architecture, HITL, failure modes, and next steps write-up
 - [docs/INTERVIEW_NOTES.md](docs/INTERVIEW_NOTES.md) — Walkthrough of B1 (UI HITL clarify) and B3 (search-plan review) seams, tests, and trade-offs
 - [ARCHITECTURE.md](ARCHITECTURE.md) — LangGraph design, state schema, routing, and layering
-- [TRADEOFFS.md](TRADEOFFS.md) — Numbered engineering decisions (`T-01`–`T-60`) and Known Limitations
+- [TRADEOFFS.md](TRADEOFFS.md) — Numbered engineering decisions (`T-01`–`T-63`) and Known Limitations
 - [SECURITY.md](SECURITY.md) — Secrets handling, prompt-injection isolation, UI security, and quota protections
 - [TESTING.md](TESTING.md) — Offline unit/graph testing strategy, Section 16 matrix, and opt-in live tests
 - [CHANGELOG.md](CHANGELOG.md) — Phase-by-phase and `v1.0.0` release history

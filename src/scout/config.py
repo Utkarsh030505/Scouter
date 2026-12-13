@@ -97,7 +97,9 @@ class Settings(BaseSettings):
     adzuna_provider_retries: int = 2
     jobs_mode: JobsMode = "live"
 
-    # --- Streamlit UI ---
+    # --- Streamlit UI & Deployment Guards ---
+    deployed: bool = False
+    allow_live_jobs: bool = False
     app_max_runs: int = 5
     app_passcode: SecretStr | None = None
 
