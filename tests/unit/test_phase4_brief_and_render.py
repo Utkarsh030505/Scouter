@@ -389,3 +389,151 @@ def test_render_brief_no_raw_floats_no_appendix_and_writes_evidence_md(tmp_path:
     assert (out_dir / "questions.md").exists()
     assert "## Evidence Appendix" not in (out_dir / "brief.md").read_text(encoding="utf-8")
     assert "https://example.invalid/101" in (out_dir / "evidence.md").read_text(encoding="utf-8")
+    assert "Job data from [Adzuna](https://www.adzuna.com)" in md
+
+
+def test_omit_tautological_30d_100_and_attribution_footer() -> None:
+    brief = MarketBrief(
+        role="Data Analyst",
+        location="Bangalore",
+        country_code="in",
+        status="ok",
+        summary=(
+            "In a sample of 35 postings, 35 matched. "
+            "Adzuna reports 213 keyword matches for 'Data Analyst' (upper bound)."
+        ),
+        insights=[
+            Insight(
+                statement="35 postings verified in sample.",
+                metric_key="volume",
+                confidence="High",
+                postings_behind=35,
+            )
+        ],
+        recommendations=Recommendations(suggested_title="Data Analyst"),
+        hiring_outlook=HiringOutlook(
+            rating="Competitive",
+            reason="35 postings with 37% in the last 7 days across 30 employers.",
+        ),
+        stats=MarketStats(
+            demand=DemandStats(
+                relevant_count=35,
+                total_analysed=95,
+                distinct_employers=30,
+                search_window_days=30,
+                median_age_days=9.0,
+                share_last_7_days=0.3714,
+                share_last_30_days=1.0,
+            ),
+            salary=SalaryStats(currency="INR", n_disclosed=0, disclosure_share=0.0),
+        ),
+        run_notes=RunNotes(),
+    )
+    md_30 = render_brief_markdown(brief)
+    assert "last 30d: 100%" not in md_30
+    assert "posted in last 7d: 37%" in md_30
+    assert "Job data from [Adzuna](https://www.adzuna.com)" in md_30
+
+    # When broadened (window > 30d), 100% within 30 days is genuinely informative and preserved
+    broadened_brief = brief.model_copy(
+        update={
+            "stats": brief.stats.model_copy(  # type: ignore[union-attr]
+                update={
+                    "demand": brief.stats.demand.model_copy(  # type: ignore[union-attr]
+                        update={"search_window_days": 90}
+                    )
+                }
+            )
+        }
+    )
+    assert "last 30d: 100%" in render_brief_markdown(broadened_brief)
+
+
+def test_sanitize_url_and_real_recorded_cache_strips_utm_source(tmp_path: Path) -> None:
+    from scout.domain.formatting import sanitize_url
+    from scout.infra.jobs.adzuna import map_adzuna_response
+
+    assert (
+        sanitize_url("https://www.adzuna.in/details/1234?utm_medium=api&utm_source=APP99#top")
+        == "https://www.adzuna.in/details/1234"
+    )
+    assert sanitize_url(None) is None
+
+    # Mapping strips utm_source AND write_brief_outputs sanitizes defensive appendix URLs
+    sample_payload = {
+        "count": 10,
+        "results": [
+            {
+                "id": "555",
+                "title": "Data Analyst",
+                "company": {"display_name": "Acme"},
+                "redirect_url": "https://www.adzuna.in/details/555?utm_medium=api&utm_source=APP99",
+            }
+        ],
+    }
+    mapped = map_adzuna_response(sample_payload)
+    assert mapped.postings[0].url == "https://www.adzuna.in/details/555"
+
+    # Also test against REAL recorded cache files on disk (without mutating raw cache files)
+    real_cache_dir = Path(".cache/adzuna")
+    cache_files = sorted(real_cache_dir.glob("*.json")) if real_cache_dir.is_dir() else []
+    for cache_path in cache_files:
+        raw_before = cache_path.read_text(encoding="utf-8")
+        payload = __import__("json").loads(raw_before)
+        response_payload = payload.get("response", payload)
+        res = map_adzuna_response(response_payload)
+        assert res.postings
+        for posting in res.postings:
+            assert posting.url is None or "utm_source" not in posting.url
+            assert posting.url is None or "?" not in posting.url
+
+        # Write outputs through runner and confirm zero utm_source anywhere + raw cache untouched
+        appendix = [
+            EvidencePosting(
+                id=res.postings[0].id,
+                title=res.postings[0].title,
+                company=res.postings[0].company,
+                url="https://www.adzuna.in/details/999?utm_medium=api&utm_source=LEAKCHECK",
+            )
+        ]
+        brief = MarketBrief(
+            role="Data Analyst",
+            location="Bangalore",
+            country_code="in",
+            status="ok",
+            summary="In a sample of 50 postings, 10 matched.",
+            insights=[],
+            recommendations=Recommendations(suggested_title="Data Analyst"),
+            hiring_outlook=HiringOutlook(
+                rating="Competitive", reason="10 postings across 8 employers."
+            ),
+            run_notes=RunNotes(),
+            evidence={"volume": [res.postings[0].id]},
+            evidence_appendix=appendix,
+        )
+        out_dir = write_brief_outputs(
+            {"brief": brief, "brief_markdown": render_brief_markdown(brief)},
+            tmp_path / cache_path.stem,
+        )
+        for out_name in ("brief.json", "brief.md", "evidence.md"):
+            content = (out_dir / out_name).read_text(encoding="utf-8")
+            assert "utm_source" not in content
+        assert cache_path.read_text(encoding="utf-8") == raw_before
+
+
+def test_windows_cp1252_console_reconfigure_prints_rupee_without_raising(monkeypatch) -> None:
+    import io
+    import sys
+
+    import cli
+
+    raw_buf = io.BytesIO()
+    cp_stream = io.TextIOWrapper(raw_buf, encoding="cp1252", errors="strict")
+    monkeypatch.setattr(sys, "stdout", cp_stream)
+    monkeypatch.setattr(sys, "stderr", io.TextIOWrapper(io.BytesIO(), encoding="cp1252"))
+    cli._configure_console_encoding()
+    print("Target Salary Band: ₹12.75 lakh (INR 1,275,000)")
+    cp_stream.flush()
+    written = raw_buf.getvalue().decode("utf-8")
+    assert "₹12.75 lakh" in written
+
