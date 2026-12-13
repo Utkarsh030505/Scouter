@@ -1,4 +1,5 @@
 """Unit tests for LLMGateway budget, repair retries, and 429/quota handling."""
+
 from __future__ import annotations
 
 from typing import Any

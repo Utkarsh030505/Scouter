@@ -3,6 +3,7 @@
 Schemas sent to the LLM stay flat and simple so Gemini structured output
 validates reliably without deep unions or free-form dicts.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -58,6 +59,22 @@ class SearchPlan(BaseModel):
     target_postings: int = Field(default=150, ge=10, le=300)
     what_or: str | None = None
     distance: int | None = None
+
+
+class PlanEdit(BaseModel):
+    """User-editable subset of SearchPlan fields during optional plan review."""
+
+    title_variants: list[str]
+    location_query: str
+    max_days_old: int = 30
+    target_postings: int = 150
+
+
+class PlanDecision(BaseModel):
+    """Typed resume decision returned from the `review_plan` interrupt."""
+
+    action: Literal["approve", "edit", "cancel"]
+    plan: PlanEdit | None = None
 
 
 class Posting(BaseModel):
@@ -260,9 +277,7 @@ class RunNotes(BaseModel):
     degradations: list[str] = Field(default_factory=list)
     fetch_errors: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
-    outlook_caveat: str = (
-        "Outlook is based on demand-side signals only (no candidate supply data)."
-    )
+    outlook_caveat: str = "Outlook is based on demand-side signals only (no candidate supply data)."
     pay_caveat: str = (
         "Pay statistics reflect only the share of postings that disclose pay, "
         "which may skew to larger employers."

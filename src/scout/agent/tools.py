@@ -1,4 +1,5 @@
 """LangChain @tool definitions for job retrieval with budget and arg validation."""
+
 from __future__ import annotations
 
 import json

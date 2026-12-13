@@ -1,4 +1,5 @@
 """Provider protocol and result container for job search backends."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

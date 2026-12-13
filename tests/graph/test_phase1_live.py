@@ -1,4 +1,5 @@
 """Opt-in live Phase 1 tests against Gemini (skipped in default pytest runs)."""
+
 from __future__ import annotations
 
 import pytest

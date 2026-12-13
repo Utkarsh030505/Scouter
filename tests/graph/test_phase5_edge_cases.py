@@ -1,4 +1,5 @@
 """Phase 5 offline graph and CLI tests covering Section 16 edge-case matrix and gaps."""
+
 from __future__ import annotations
 
 import json
@@ -362,9 +363,7 @@ def test_cli_gemini_429_and_daily_quota_exit_nonzero_without_traceback(
     captured_gateways: list[LLMGateway] = []
 
     def _build_daily_quota(**kwargs: Any):
-        bundle = _build_failing_graph(
-            "429 generate_requests_per_day quota exceeded requestsPerDay"
-        )
+        bundle = _build_failing_graph("429 generate_requests_per_day quota exceeded requestsPerDay")
         captured_gateways.append(bundle[1])
         return bundle
 
@@ -608,9 +607,7 @@ def test_niche_role_broadens_twice_proceeds_directional_only_with_low_tags() -> 
 def test_vague_answer_round_cap_and_differing_currency_assumption() -> None:
     postings = generate_synthetic_postings(total=35, relevant_count=35)
     ambiguous = IntakeResult(
-        request=HiringRequest(
-            role="Engineer", location="Texas", country_code="us", currency="EUR"
-        ),
+        request=HiringRequest(role="Engineer", location="Texas", country_code="us", currency="EUR"),
         needs_clarification=True,
         questions=["Which engineering discipline?"],
         assumptions=["Defaulted to Software Engineer after vague reply."],

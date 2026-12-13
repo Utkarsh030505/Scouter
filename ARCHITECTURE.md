@@ -1,16 +1,16 @@
 # Architecture
 
-> **Status:** `v1.0.0` (Phase 6 complete: CLI + thin Streamlit UI `app.py`, transient Gemini retry hardening, uncapped reviewer defaults vs strict profile, P2 brief polish, and full docs/write-up).
+> **Status:** `v1.1.0-dev` (feature/b1-b3 complete: checkpointer-driven UI phase derivation via `inspect_thread`, `kind`-keyed interrupt registries in UI & CLI, query-param `thread_id` + process-level flight lock, opt-in `review_plan` HITL pause/approve/edit/cancel node, and serializer allowlist).
 
 ## Layering
 
 Dependencies point strictly inward:
 
-- `src/scout/domain/`: Pydantic v2 schemas (`HiringRequest`, `IntakeResult`, `QAPair`, `SearchPlan`, `Posting`, `PostingAnalysis`, `BatchAnalysis`, `MarketStats`, `BriefDraft`, `InsightDraft`, `MarketBrief`, `Insight`, `SalaryBand`, `Recommendations`, `HiringOutlook`, `RunNotes`, `EvidencePosting`, `TitleCount`) and pure deterministic analytics (`domain/formatting.py`, `domain/analytics/`: `demand.py`, `salary.py`, `skills.py`, `confidence.py`, `skill_aliases.json`) — zero I/O and zero LangGraph imports.
+- `src/scout/domain/`: Pydantic v2 schemas (`HiringRequest`, `IntakeResult`, `QAPair`, `SearchPlan`, `PlanEdit`, `PlanDecision`, `Posting`, `PostingAnalysis`, `BatchAnalysis`, `MarketStats`, `BriefDraft`, `InsightDraft`, `MarketBrief`, `Insight`, `SalaryBand`, `Recommendations`, `HiringOutlook`, `RunNotes`, `EvidencePosting`, `TitleCount`) and pure deterministic analytics (`domain/formatting.py`, `domain/analytics/`: `demand.py`, `salary.py`, `skills.py`, `confidence.py`, `skill_aliases.json`) — zero I/O and zero LangGraph imports.
 - `src/scout/infra/`: Configuration (`config.py`), `LLMGateway` (`structured`, `tool_call`), and `JobsProvider` implementations (`AdzunaProvider`, `FixtureProvider`, `AdzunaDiskCache`, `AdzunaCallBudget`).
-- `src/scout/agent/`: LangGraph `StateGraph` (`graph.py`), `ScoutState` + `merge_dedupe` + `merge_dicts` (`state.py`), prompts (`prompts.py`), `@tool search_jobs` (`tools.py`), pure routing (`routing.py`), and node modules (`nodes/`).
-- `src/scout/render.py`, `src/scout/runner.py` & `src/scout/ui_helpers.py`: Deterministic Markdown renderers (`brief.md`, `evidence.md`), thread/output orchestration, and pure UI card/table/fixed-chip helpers.
-- Adapters (`cli.py` and `app.py` with `.streamlit/config.toml` + `assets/theme.css`): Presentation only; delegates execution to `scout.runner`.
+- `src/scout/agent/`: LangGraph `StateGraph` (`graph.py` with explicit `JsonPlusSerializer` allowlist including `PlanDecision` & `PlanEdit`), `ScoutState` + `merge_dedupe` + `merge_dicts` (`state.py`), prompts (`prompts.py`), `@tool search_jobs` (`tools.py`), pure routing (`routing.py`), and node modules (`nodes/`).
+- `src/scout/render.py`, `src/scout/runner.py` & `src/scout/ui_helpers.py`: Deterministic Markdown renderers (`brief.md`, `evidence.md`), thread/checkpointer orchestration (`start_run`, `resume_run`, `inspect_thread`, `parse_interrupt_payload`, `write_brief_outputs`), and pure UI card/table/fixed-chip/flight-lock/plan-diff/error/factory helpers.
+- Adapters (`cli.py` and `app.py` with `.streamlit/config.toml` + `assets/theme.css`): Presentation only; delegates execution and thread inspection to `scout.runner` and dispatches pauses through `kind`-keyed interrupt registries (`CLI_INTERRUPT_HANDLERS`, `UI_INTERRUPT_HANDLERS`).
 
 ## Final Graph Diagram
 
@@ -22,7 +22,13 @@ flowchart TD
     clarify --> intake
     route_after_intake -- "explicitly unsupported country" --> insufficient
     route_after_intake -- "clear or round limit reached" --> plan_search
-    plan_search --> fetch_agent["fetch_agent (bound search_jobs tool)"]
+    plan_search --> route_after_plan{route_after_plan}
+    route_after_plan -- "review_plan=true" --> review_plan["review_plan (interrupt)"]
+    route_after_plan -- "review_plan=false (default)" --> fetch_agent["fetch_agent (bound search_jobs tool)"]
+    review_plan --> route_after_plan_review{route_after_plan_review}
+    route_after_plan_review -- "invalid & rounds < 2" --> review_plan
+    route_after_plan_review -- "approve / edit / error cap" --> fetch_agent
+    route_after_plan_review -- "cancel (0 calls)" --> END
     fetch_agent --> execute_tool_calls
     execute_tool_calls --> assess
     assess --> route_after_assess{route_after_assess}
@@ -43,13 +49,18 @@ flowchart TD
 | Field | Type / Reducer | Written By | Read By |
 |---|---|---|---|
 | `raw_request` | `str` | `runner.start_run` | `intake`, `insufficient` |
+| `review_plan` | `bool` | `runner` (opt), `intake` | `route_after_plan` |
 | `request` | `HiringRequest` | `intake` | `plan_search`, `fetch_agent`, `execute_tool_calls`, `broaden`, `assess`, `compute_stats`, `write_brief`, `insufficient` |
 | `needs_clarification` | `bool` | `intake` | `route_after_intake` |
 | `questions` | `list[str]` | `intake` | `clarify`, `runner`, `route_after_intake` |
 | `qa_history` | `Annotated[list[QAPair], add]` | `clarify` | `intake`, `write_brief`, `insufficient`, `runner.write_brief_outputs` |
 | `clarify_rounds` | `int` | `runner` (init), `clarify` (+1) | `intake`, `route_after_intake` |
 | `assumptions` | `Annotated[list[str], add]` | `intake`, `compute_stats` | `write_brief`, `insufficient`, CLI / run notes |
-| `plan` | `SearchPlan` | `plan_search`, `broaden` | `fetch_agent`, `execute_tool_calls`, `assess`, `broaden` |
+| `plan` | `SearchPlan` | `plan_search`, `review_plan`, `broaden` | `review_plan`, `fetch_agent`, `execute_tool_calls`, `assess`, `broaden` |
+| `plan_decision` | `PlanDecision` | `review_plan` | checkpointer audit / UI |
+| `plan_review_rounds` | `int` | `runner` (init 0), `review_plan` (+1) | `review_plan`, `route_after_plan_review` |
+| `plan_review_error` | `str \| None` | `review_plan` | `review_plan`, `route_after_plan_review` |
+| `plan_edits_note` | `str \| None` | `review_plan` | UI / CLI progress |
 | `fetch_ai_message` | `AIMessage` | `fetch_agent` | `execute_tool_calls` |
 | `postings` | `Annotated[list[Posting], merge_dedupe]` | `execute_tool_calls` | `assess`, `fetch_agent`, `plan_batches`, `compute_stats`, `write_brief`, `insufficient` |
 | `raw_fetched_count` | `Annotated[int, add]` | `execute_tool_calls` | `write_brief`, `insufficient` |
@@ -64,7 +75,7 @@ flowchart TD
 | `stats` | `MarketStats` | `compute_stats` | `write_brief` |
 | `brief` | `MarketBrief` | `write_brief`, `insufficient` | `runner.write_brief_outputs`, CLI |
 | `brief_markdown` | `str` | `write_brief`, `insufficient` | `runner.write_brief_outputs`, CLI |
-| `status` | `Literal["ok", "degraded", "insufficient_data"]` | `write_brief`, `insufficient` | CLI / runner caller |
+| `status` | `Literal["ok", "degraded", "insufficient_data", "cancelled"]` | `review_plan`, `write_brief`, `insufficient` | CLI / runner / UI |
 | `run_notes` | `Annotated[list[str], add]` | nodes (`intake`..`write_brief` / `insufficient`) | `write_brief`, `insufficient`, CLI |
 
 ## Nodes & Routing
@@ -72,8 +83,9 @@ flowchart TD
 | Node | Type | Responsibility |
 |---|---|---|
 | `intake` | LLM (`structured(IntakeResult)`) | Strips control chars, truncates >500 chars with a run note, wraps input in `<user_request>` delimiters, routes unresolved locations through `clarify`, flags explicitly unsupported ISO countries directly to `insufficient`, and enforces round-cap assumptions. |
-| `clarify` | `interrupt()`, no LLM | Zero side effects before `interrupt()`; records `QAPair`s and increments `clarify_rounds` on resume. |
+| `clarify` | `interrupt()`, no LLM | Zero side effects before `interrupt({"kind": "clarify", ...})`; records `QAPair`s and increments `clarify_rounds` on resume (`parse_interrupt_payload` defaults legacy payloads without `kind` to `"clarify"`). |
 | `plan_search` | LLM (`structured(SearchPlan)`) | Generates `<= 4` title variants, `location_query`, `max_days_old`, `target_postings`. |
+| `review_plan` | `interrupt()`, no LLM | Opt-in pause before fetching (`interrupt({"kind": "plan_review", ...})` is strictly statement 1). Validates/sanitizes `PlanDecision` (`approve`, `edit`, `cancel`), clamps `target_postings` to per-attempt API cap with a note, loops up to `2` rounds on invalid input via `route_after_plan_review`, or exits cleanly as `cancelled` with zero fetch calls. |
 | `fetch_agent` | LLM (`tool_call([search_jobs])`) | Single tool-calling turn bounded by `API_CALLS_PER_ATTEMPT`; deterministic fallback on empty tool calls. |
 | `execute_tool_calls` | Python | Enforces attempt allotment, invokes `search_jobs` (`content_and_artifact`), merges postings via `merge_dedupe` and match totals via `total_matches_by_query`, and records `"Some results were replayed from cache and may not match the requested location"` when approximate replay occurs. |
 | `assess` | Python | Counts title-token overlap (`relevant_prefilter_count`). |

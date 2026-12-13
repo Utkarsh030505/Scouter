@@ -1,4 +1,5 @@
 """Clarify node: pauses via LangGraph interrupt() to collect user answers."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -29,7 +30,7 @@ def clarify(state: ScoutState) -> dict[str, Any]:
     next_round = int(state.get("clarify_rounds", 0)) + 1
 
     # No LLM or API calls may occur before interrupt(), as LangGraph re-runs the node on resume.
-    raw_answers = interrupt({"questions": questions, "round": next_round})
+    raw_answers = interrupt({"kind": "clarify", "questions": questions, "round": next_round})
     answers = _normalize_answers(raw_answers, len(questions))
 
     pairs = [

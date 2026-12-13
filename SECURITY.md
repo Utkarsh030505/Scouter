@@ -1,6 +1,6 @@
 # Security & Data Handling
 
-> **Status:** `v1.0.0` (Phase 6 security posture: secrets protection, intake sanitization & length limits, prompt-injection isolation, URL tracking-query stripping, static-only UI HTML allowlist, tool validation, key redaction, quota controls, and third-party license/ToS attribution).
+> **Status:** `v1.1.0-dev` (secrets protection, intake sanitization & length limits, untrusted edited search-plan validation/isolation, prompt-injection isolation, URL tracking-query stripping, static-only UI HTML allowlist, tool validation, key redaction, quota controls, and third-party license/ToS attribution).
 
 ## 1. Secrets Management
 
@@ -38,12 +38,16 @@ Job titles, company names, locations, and descriptions from Adzuna are untrusted
   - `country` is coerced to `request.country_code` (mismatch logged in `run_notes`).
   - `results_per_page` is clamped to `1..50`; `page >= 1`; `max_days_old >= 1`.
   - Per-run budget (`MAX_API_CALLS_PER_RUN`) is enforced inside the tool, and `execute_tool_calls` drops calls exceeding `API_CALLS_PER_ATTEMPT`.
+- **User-edited search plans (`review_plan`, `prompts.py`):**
+  - Edits in `PlanEdit` are treated as untrusted input: ASCII control chars/newlines (`\x00-\x1f\x7f`) and unsupported symbols (`<`, `>`, `{`, `}`, `;`, backticks) are rejected by `_validate_safe_text`, lengths are bounded (`<= 4` variants, `<= 100` chars/variant, `<= 120` chars for `location_query`), `max_days_old` is restricted to `1..365`, and `target_postings` is clamped to `min(300, attempt_cap * results_per_page)` so user edits cannot exceed configured per-attempt API call caps.
+  - Edited fields are placed strictly in `HumanMessage` inside `<search_terms>` / `<search_where>` delimiters (never interpolated unescaped into `SystemMessage`), and `FETCH_AGENT_SYSTEM_PROMPT` instructs the model to treat them as search terms only.
+  - `make_checkpointer()` registers `PlanDecision` and `PlanEdit` explicitly in `JsonPlusSerializer(allowed_msgpack_modules=...)`.
 
 ## 5. Call Counters, Cache Hygiene & Deployment Risks
 
 - **Streamlit UI HTML & session safeguards (`app.py` & `src/scout/ui_helpers.py`):**
   - `unsafe_allow_html=True` is permitted ONLY for loading our static stylesheet (`assets/theme.css`) and returning hardcoded `<span class="scout-chip ...">` enum strings from `confidence_chip_html()` (`"High" | "Medium" | "Low"`). All LLM- and posting-derived strings render strictly via default safe `st.markdown(...)` / `st.caption(...)` (enforced via AST test in `tests/unit/test_ui_helpers.py`).
-  - `APP_MAX_RUNS` (default `5`) caps runs per browser session, and optional `APP_PASSCODE` enforces constant-time (`hmac.compare_digest`) access gating before graph execution.
+  - `APP_MAX_RUNS` (default `5`) caps runs per browser session, `is_running` session flags plus a process-level per-`thread_id` lock (`ScoutUIResources.active_threads` + `acquire_thread_flight`) prevent duplicate submissions when refreshing a running thread in a single-process server, `?thread_id=` URL query parameters are allowlist-validated (`normalize_thread_id_param`: `^[A-Za-z0-9_-]{1,64}$`), and optional `APP_PASSCODE` enforces constant-time (`hmac.compare_digest`) gating with early return before reading or rendering any checkpointer state. Note: the in-memory `active_threads` lock assumes a single-process Streamlit deployment (matching `MemorySaver`); multi-worker hosting would require an external lock store and persistent checkpointer.
 - Persisted call counters (`.cache/llm_calls.json` guarded by `_DAILY_COUNTER_LOCK`, warning at `400`; `.cache/adzuna_calls.json` supporting `ADZUNA_CALL_CAP=0` uncapped tracking or optional strict pending-activation cap `17`) and recorded Adzuna responses (`.cache/adzuna/`, always recorded on `--jobs-mode live` calls) live under `.cache/` (git-ignored). Generated run outputs (`outputs/`, except checked-in `samples/`) and internal docs (`*PROJECT_PLAN*.md`, `DESIGN-supabase.md`) are also git-ignored.
 - `FixtureProvider` serves only small, hand-trimmed sample files under `tests/fixtures/` with tracking query parameters (`adref`, signed `redirect_url`s) removed.
 - Dependencies are pinned in `pyproject.toml`.

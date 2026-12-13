@@ -1,4 +1,5 @@
 """Broaden node: deterministic 2-rung broadening ladder when postings are scarce."""
+
 from __future__ import annotations
 
 import re

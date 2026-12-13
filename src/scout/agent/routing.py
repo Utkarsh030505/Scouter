@@ -1,4 +1,5 @@
 """Pure conditional-edge routing functions for the Scout StateGraph."""
+
 from __future__ import annotations
 
 from typing import Literal
@@ -25,6 +26,26 @@ def route_after_intake(
     if needs and has_questions and rounds < max_clarify_rounds:
         return "clarify"
     return "plan_search"
+
+
+def route_after_plan(state: ScoutState) -> Literal["review_plan", "fetch_agent"]:
+    """Route to optional `review_plan` pause when enabled in state, else directly to fetch."""
+    if bool(state.get("review_plan")):
+        return "review_plan"
+    return "fetch_agent"
+
+
+def route_after_plan_review(
+    state: ScoutState, *, max_plan_review_rounds: int = 2
+) -> Literal["review_plan", "fetch_agent", "end"]:
+    """Loop back to `review_plan` on retryable errors, stop on cancel, or proceed to fetch."""
+    if state.get("status") == "cancelled":
+        return "end"
+    has_error = bool(state.get("plan_review_error"))
+    rounds = int(state.get("plan_review_rounds", 0))
+    if has_error and rounds < max_plan_review_rounds:
+        return "review_plan"
+    return "fetch_agent"
 
 
 def route_after_assess(

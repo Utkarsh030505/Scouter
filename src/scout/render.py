@@ -1,4 +1,5 @@
 """Deterministic Markdown renderers for MarketBrief and its evidence sidecar."""
+
 from __future__ import annotations
 
 from scout.domain.formatting import (
@@ -200,9 +201,7 @@ def render_brief_markdown(brief: MarketBrief) -> str:
     if brief.evidence or brief.evidence_appendix:
         lines.extend(["## Evidence", ""])
         if brief.evidence:
-            counts_summary = ", ".join(
-                f"`{key}`={len(ids)}" for key, ids in brief.evidence.items()
-            )
+            counts_summary = ", ".join(f"`{key}`={len(ids)}" for key, ids in brief.evidence.items())
             lines.append(f"- **Evidence counts by metric:** {counts_summary}")
         lines.append(
             f"- Full evidence table ({len(brief.evidence_appendix)} postings) is saved in "

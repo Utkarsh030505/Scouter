@@ -3,6 +3,7 @@
 Confirms model ID, API key loading from `.env`, the verified `thinking_level`
 parameter name, and updates the local daily call counter without printing secrets.
 """
+
 from __future__ import annotations
 
 import json

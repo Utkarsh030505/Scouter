@@ -1,4 +1,5 @@
 """LangGraph state schema and reducers for Talent Market Scout."""
+
 from __future__ import annotations
 
 import re
@@ -12,6 +13,7 @@ from scout.domain.schemas import (
     HiringRequest,
     MarketBrief,
     MarketStats,
+    PlanDecision,
     Posting,
     QAPair,
     SearchPlan,
@@ -35,9 +37,7 @@ def posting_dedupe_key(posting: Posting) -> tuple[str, str, str]:
     )
 
 
-def merge_dedupe(
-    existing: list[Posting] | None, new: list[Posting] | None
-) -> list[Posting]:
+def merge_dedupe(existing: list[Posting] | None, new: list[Posting] | None) -> list[Posting]:
     """State reducer that merges posting lists, deduping by id then normalized key."""
     merged: list[Posting] = []
     seen_ids: set[str] = set()
@@ -56,9 +56,7 @@ def merge_dedupe(
     return merged
 
 
-def merge_dicts(
-    existing: dict[str, int] | None, new: dict[str, int] | None
-) -> dict[str, int]:
+def merge_dicts(existing: dict[str, int] | None, new: dict[str, int] | None) -> dict[str, int]:
     """State reducer that merges query -> total match count mappings."""
     merged = dict(existing or {})
     merged.update(new or {})
@@ -70,15 +68,20 @@ class ScoutState(TypedDict, total=False):
 
     # --- intake ---
     raw_request: str  # written by runner/caller, read by intake
+    review_plan: bool  # copied into state at intake, read by route_after_plan
     request: HiringRequest  # written by intake, read by plan_search, tools, broaden, compute_stats
     needs_clarification: bool  # written by intake, read by route_after_intake
     questions: list[str]  # written by intake, read by clarify and runner/UI
     qa_history: Annotated[list[QAPair], add]  # appended by clarify, read by intake and run notes
     clarify_rounds: int  # initialized by runner, incremented by clarify, read by intake/routing
-    assumptions: Annotated[list[str], add]  # appended by intake/compute_stats, read by brief/UI
+    assumptions: Annotated[list[str], add]  # appended by intake/review_plan/compute_stats
 
-    # --- planning and fetching ---
-    plan: SearchPlan  # written by plan_search/broaden, read by fetch_agent/assess/broaden
+    # --- planning, review, and fetching ---
+    plan: SearchPlan  # written by plan_search/review_plan/broaden, read by fetch_agent/assess
+    plan_decision: PlanDecision  # written by review_plan
+    plan_review_rounds: int  # init by runner (0), incremented by review_plan (max 2)
+    plan_review_error: str | None  # set by review_plan on invalid edit for re-prompting
+    plan_edits_note: str | None  # latest summary of user plan edits
     fetch_ai_message: AIMessage  # set per attempt by fetch_agent, read by execute_tool_calls
     postings: Annotated[list[Posting], merge_dedupe]  # merged by execute_tool_calls
     raw_fetched_count: Annotated[int, add]  # incremented by execute_tool_calls, read by brief
@@ -97,5 +100,5 @@ class ScoutState(TypedDict, total=False):
     # --- output & notes ---
     brief: MarketBrief  # written by write_brief or insufficient, read by runner/CLI/UI
     brief_markdown: str  # written by write_brief or insufficient, read by runner/CLI/UI
-    status: Literal["ok", "degraded", "insufficient_data"]  # written by terminal node, read by UI
+    status: Literal["ok", "degraded", "insufficient_data", "cancelled"]  # written by terminal node
     run_notes: Annotated[list[str], add]  # appended by nodes, read by terminal node/UI

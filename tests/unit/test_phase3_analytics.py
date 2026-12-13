@@ -1,4 +1,5 @@
 """Unit tests for Phase 3 domain analytics and batch prompt construction."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -107,8 +108,7 @@ def test_salary_stats_median_quantiles_floor_tukey_and_exclusions() -> None:
 
 def test_salary_stats_insufficient_below_five_disclosed() -> None:
     postings = [
-        Posting(id=f"D{i}", title="DA", salary_min=900_000, salary_max=1_100_000)
-        for i in range(4)
+        Posting(id=f"D{i}", title="DA", salary_min=900_000, salary_max=1_100_000) for i in range(4)
     ] + [
         Posting(
             id="PRED",
@@ -153,9 +153,7 @@ def test_skill_canonicalization_and_once_per_posting_counting() -> None:
         "P3": ["Power BI", "k8s", "DAX"],
     }
     singleton_out: list[int] = [0]
-    top_skills, ev = compute_skill_stats(
-        postings, raw_skills, singleton_count_out=singleton_out
-    )
+    top_skills, ev = compute_skill_stats(postings, raw_skills, singleton_count_out=singleton_out)
     counts = {s.skill: (s.n_postings, s.share) for s in top_skills}
     # PostgreSQL mentioned 3 times in P1 -> must count ONCE
     assert counts["PostgreSQL"] == (1, pytest.approx(1 / 3, abs=1e-4))

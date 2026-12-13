@@ -1,4 +1,5 @@
 """Deterministic skill canonicalization and once-per-posting counting."""
+
 from __future__ import annotations
 
 import json
@@ -36,9 +37,7 @@ def _lookup_alias(cleaned_case: str, table: dict[str, str]) -> str | None:
 
 
 def _format_unknown_skill(cleaned_case: str) -> str:
-    compact = _WHITESPACE_RE.sub(
-        " ", cleaned_case.replace("-", " ").replace("_", " ")
-    ).strip()
+    compact = _WHITESPACE_RE.sub(" ", cleaned_case.replace("-", " ").replace("_", " ")).strip()
     if any(ch.isupper() for ch in compact):
         return compact
     return " ".join(
@@ -178,9 +177,7 @@ def collect_skill_posting_ids(
             if posting is None or posting.id in seen_ids:
                 continue
             item_keys = {
-                canonicalize_skill(raw, aliases=table).lower()
-                for raw in item.skills
-                if raw.strip()
+                canonicalize_skill(raw, aliases=table).lower() for raw in item.skills if raw.strip()
             }
             if item_keys & target_keys:
                 seen_ids.add(posting.id)

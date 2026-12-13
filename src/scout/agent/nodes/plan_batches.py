@@ -1,4 +1,5 @@
 """Batch planning node: sorts newest first, caps postings, and chunks into batches."""
+
 from __future__ import annotations
 
 from datetime import UTC
@@ -29,10 +30,7 @@ def make_plan_batches_node(settings: Settings):
         capped = sorted_postings[:cap]
 
         run_notes: list[str] = []
-        if (
-            attempts >= settings.max_fetch_attempts
-            and relevant < settings.min_relevant_postings
-        ):
+        if attempts >= settings.max_fetch_attempts and relevant < settings.min_relevant_postings:
             run_notes.append(
                 f"Directional only: continued with {relevant} postings after {attempts} "
                 f"broadenings (below target {settings.min_relevant_postings})."
@@ -44,9 +42,7 @@ def make_plan_batches_node(settings: Settings):
             )
 
         batch_size = max(1, settings.batch_size)
-        batches = [
-            capped[i : i + batch_size] for i in range(0, len(capped), batch_size)
-        ]
+        batches = [capped[i : i + batch_size] for i in range(0, len(capped), batch_size)]
 
         update: dict[str, Any] = {"batches": batches}
         if run_notes:

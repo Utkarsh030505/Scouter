@@ -1,4 +1,5 @@
 """Tool execution node: runs bounded search_jobs calls and merges artifacts."""
+
 from __future__ import annotations
 
 import json
@@ -105,11 +106,7 @@ def make_execute_tool_calls_node(
             artifact = getattr(tool_msg, "artifact", None) or []
             if isinstance(artifact, list):
                 for item in artifact:
-                    posting = (
-                        item
-                        if isinstance(item, Posting)
-                        else Posting.model_validate(item)
-                    )
+                    posting = item if isinstance(item, Posting) else Posting.model_validate(item)
                     collected_postings.append(posting)
                 raw_fetched += len(artifact)
 

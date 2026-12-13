@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.1.0] — 2026-12-14 (Stretch Items B1 & B3: Web UI HITL Clarification & Search-Plan Review)
+
+- **B1 — Checkpointer-driven UI & Interrupt Dispatcher (`clarify.py`, `runner.py`, `ui_helpers.py`, `app.py`, `cli.py`):**
+  - Added `ThreadInspection` and `inspect_thread(graph, thread_id)` to derive UI phase (`idle`, `awaiting_clarification`, `awaiting_plan_review`, `running`, `done`, `error`) strictly from `graph.get_state(config)` snapshots rather than parallel `session_state` flags.
+  - Added validated `thread_id` persistence in `st.query_params` (`normalize_thread_id_param`) so refreshing a browser tab in the same server process recovers pending forms or completed briefs, gated behind `APP_PASSCODE` when configured.
+  - Added process-level per-`thread_id` flight locking (`ScoutUIResources.active_threads`, `acquire_thread_flight`, `release_thread_flight`, `is_thread_in_flight`) paired with session `is_running` guards, friendly error mapping (`format_friendly_error`), and visible round-cap assumptions warnings (`extract_clarify_round_cap_note`).
+  - Tagged `clarify` interrupts with `"kind": "clarify"` (backward-compatible default when `"kind"` is absent) and routed pauses via `UI_INTERRUPT_HANDLERS` and `CLI_INTERRUPT_HANDLERS`.
+  - Exposed `set_ui_resource_factory` + `clear_ui_cache()` (`st.cache_resource.clear()`) seam and added offline Streamlit `AppTest` end-to-end HITL & refresh recovery tests in `tests/unit/test_app_hitl.py`.
+- **B3 — Opt-In Search-Plan Review Node (`config.py`, `.env.example`, `schemas.py`, `state.py`, `intake.py`, `review_plan.py`, `routing.py`, `graph.py`, `prompts.py`):**
+  - Added `REVIEW_PLAN` (default `false`) and `max_plan_review_rounds=2` in `Settings`/`.env.example`, CLI flags `--review-plan` & `--approve-plan`, and Streamlit checkbox `"Review search plan before fetching"`; `intake` copies `review_plan` into state so routing is deterministic.
+  - Added `PlanEdit` and `PlanDecision` schemas (`allowed_msgpack_modules` registered in `make_checkpointer()`'s `JsonPlusSerializer`).
+  - Implemented `review_plan` with `interrupt({"kind": "plan_review", ...})` strictly as Statement 1 (zero pre-interrupt side effects), validating/sanitizing untrusted strings (`title_variants`, `location_query`), checking bounds (`max_days_old` 1..365, `target_postings >= 10`), clamping `target_postings` against the per-attempt API cap with a note, looping back via `route_after_plan_review` up to 2 rounds on invalid edits before last-valid fallback, recording edits once in `run_notes` & `assumptions`, and cleanly ending on `cancel` (`status="cancelled"`, zero fetch calls, no brief).
+  - Isolated edited search strings into `<search_terms>` / `<search_where>` inside `HumanMessage` (`build_fetch_agent_messages`) and verified full offline coverage in `tests/graph/test_phase_b3_plan_review.py` + `tests/unit/test_app_hitl.py` (`117` passing offline tests).
+- **Manual Replay Verification & Docs:**
+  - Verified both full clarify resume (`docs/images/ui_resumed_brief.png`) and plan-review `target_postings 150 -> 80` (`docs/images/ui_plan_review.png`) flows in `JOBS_MODE=replay` (`0` live Adzuna calls; counter `8/17`); added `docs/INTERVIEW_NOTES.md` and updated `README.md`, `ARCHITECTURE.md`, `SECURITY.md`, `TESTING.md`, and `TRADEOFFS.md` (`T-52`–`T-60`).
+
 ## [1.0.0] — 2026-12-13 (Phase 6 — Hardening, Streamlit UI, Write-Up & Release)
 
 - **Hardening (`llm_gateway.py`, `cache.py`, `tools.py`, `execute_tool_calls.py`, `cli.py`, `config.py`, `.env.example`):**

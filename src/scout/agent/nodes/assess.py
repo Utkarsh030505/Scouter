@@ -1,4 +1,5 @@
 """Assess node: cheap deterministic title-token pre-filter before LLM analysis."""
+
 from __future__ import annotations
 
 import re

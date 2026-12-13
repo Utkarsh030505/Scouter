@@ -3,6 +3,7 @@
 Produces deterministic synthetic SearchResult pages with controllable relevance
 rates and multi-page slicing for offline unit and graph testing.
 """
+
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta

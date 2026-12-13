@@ -1,4 +1,5 @@
 """Phase 1 graph tests covering clear path, interrupt/resume, and round cap."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -248,4 +249,3 @@ def test_cli_loops_on_interrupts(monkeypatch, capsys, tmp_path) -> None:
     assert "Data Engineer" in out
     assert "Austin, Texas" in out
     assert (tmp_path / "questions.md").exists()
-

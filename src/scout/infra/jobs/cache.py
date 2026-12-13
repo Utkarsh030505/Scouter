@@ -3,6 +3,7 @@
 Every live Adzuna response is saved under `.cache/adzuna/` and counted in
 `.cache/adzuna_calls.json` so the pending-activation 25-call cap is protected.
 """
+
 from __future__ import annotations
 
 import hashlib

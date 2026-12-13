@@ -486,6 +486,55 @@ This log records significant architectural, operational, and scope decisions mad
 
 ---
 
+### Feature/B1-B3 Phase A — Checkpointer-Driven Web UI Clarification Resume
+
+#### T-52 — Derive UI phase strictly from LangGraph checkpointer (`inspect_thread`) instead of session flags
+- **Choice:** `runner.inspect_thread(graph, thread_id)` inspects `graph.get_state(config)` (`snapshot.next`, `snapshot.interrupts` / `task.interrupts`, `task.error`, and `snapshot.values`) to derive `phase` (`idle`, `awaiting_clarification`, `awaiting_plan_review`, `running`, `done`, `error`). `app.py` renders exclusively from this snapshot rather than tracking `last_result` or completion booleans in `st.session_state`.
+- **Alternatives:** Keeping `last_result` in `st.session_state` (drifts on browser reload and fails to reflect pending interrupts across tabs or crashes).
+- **Reversibility:** High; isolated in `src/scout/runner.py` (`ThreadInspection`, `inspect_thread`).
+
+#### T-53 — Interrupt `kind` payload tag and thin per-kind dispatcher registries
+- **Choice:** `clarify` emits `{"kind": "clarify", "questions": ..., "round": ...}` while `parse_interrupt_payload` defaults payloads missing `"kind"` to `"clarify"` for backward compatibility. Both `app.py` (`UI_INTERRUPT_HANDLERS`) and `cli.py` (`CLI_INTERRUPT_HANDLERS`) dispatch pauses by `kind` through a small registry.
+- **Alternatives:** Switching on `next_nodes` strings or inline `if/elif` trees directly inside UI/CLI loops (tightly couples pause rendering and forces touching clarify code when adding new pause types).
+- **Reversibility:** High; new interrupt kinds register a handler key without editing existing handlers.
+
+#### T-54 — Persist `thread_id` in `st.query_params` alongside `st.session_state`
+- **Choice:** Sync the active `thread_id` (UUID string) into `st.query_params["thread_id"]` (validated on read via `normalize_thread_id_param`) so refreshing the browser tab within the same running server process re-attaches cleanly to the paused or completed `MemorySaver` thread; unknown or post-restart thread IDs degrade cleanly to `idle`.
+- **Alternatives:** Keeping `thread_id` only in `st.session_state` (every F5 refresh loses an in-progress clarification session) or switching to a database checkpointer (`SqliteSaver` / Postgres) now.
+- **Reversibility:** High; a 1-function helper (`_sync_thread_id`) and query-param validator.
+
+#### T-55 — Offline Streamlit `AppTest` resource factory + global cache clearing seam
+- **Choice:** Expose `set_ui_resource_factory` / `get_ui_resource_factory` in `src/scout/ui_helpers.py` plus `clear_ui_cache()` (`_get_resources.clear()` + `st.cache_resource.clear()`) and optional `main(resource_factory=...)` in `app.py`, allowing `AppTest.from_file` tests to inject fake gateways and synthetic providers cleanly across Streamlit's separate script namespace without monkeypatching private functions.
+- **Alternatives:** Patching internal module attributes via `monkeypatch` (fragile and fails across `AppTest.from_file`, which compiles `app.py` under `__main__` with a distinct cached function object).
+- **Reversibility:** High; zero production impact when no test factory is registered.
+
+### Feature/B1-B3 Phase B — Optional Search-Plan Review (`B3`) & Process-Level Flight Lock
+
+#### T-56 — Process-level per-`thread_id` in-flight lock inside `ScoutUIResources`
+- **Choice:** Hold `active_threads: set[str]` protected by a `threading.Lock` on `ScoutUIResources` (cached once per server process by `@st.cache_resource`), paired with the `is_running` session guard.
+- **Why:** If a user refreshes the browser or opens `?thread_id=<tid>` in another tab while a resume is actively running, the fresh `st.session_state` sees `is_thread_in_flight(res, tid) == True`, displays `phase="running"`, and prevents double-invocation until completion.
+- **Limitation & Reversibility:** High reversibility; assumes a single-process Streamlit deployment (matching `MemorySaver`). Horizontal multi-worker deployments would require an external shared lock (e.g., Redis) alongside a persistent checkpointer.
+
+#### T-57 — Opt-in `REVIEW_PLAN=false` default copied into state at `intake`
+- **Choice:** `Settings.review_plan` defaults to `False` and `intake` copies either an explicit per-run override (`start_run(..., review_plan=...)` from CLI `--review-plan` or UI `"Review search plan before fetching"`) or `settings.review_plan` into `ScoutState["review_plan"]`. `route_after_plan` inspects only `ScoutState`.
+- **Alternatives:** Reading `get_settings()` dynamically inside `route_after_plan` (breaks deterministic graph routing and makes tests sensitive to ambient `.env` values) or enabling plan review by default (breaks `v1.0.0` zero-pause clear flows).
+- **Reversibility:** High; flipping the env/config default is a one-line change.
+
+#### T-58 — Reviewing the initial search plan only (`broaden` retries never re-pause)
+- **Choice:** `route_after_plan` sits strictly between `plan_search` and `fetch_agent`; automatic `broaden -> fetch_agent` edges (attempts 1–2) bypass `review_plan` and log all broadenings in `RunNotes`.
+- **Alternatives:** Pausing on every broadening attempt (creates up to 4 interactive pauses on thin markets for little added value over showing the attempt cap upfront).
+- **Reversibility:** High; isolated in graph edge wiring (`src/scout/agent/graph.py`).
+
+#### T-59 — Re-prompting invalid plan edits via `route_after_plan_review` router loop (single `interrupt()`)
+- **Choice:** `interrupt(build_plan_review_payload(...))` is literally Statement 1 of `review_plan`. Validation errors increment `plan_review_rounds` and set `plan_review_error`, letting `route_after_plan_review` loop back to `review_plan` up to `max_plan_review_rounds=2` before falling back to the last valid plan with an explicit assumption/run note.
+- **Alternatives:** Calling `interrupt()` inside a `while` loop within one node invocation (harder to guarantee clean LangGraph replay indices when resuming invalid attempts) or rejecting on the first typo without retry.
+- **Reversibility:** High; one pure router function and state counter.
+
+#### T-60 — Clamping edited `target_postings` to the per-attempt API call cap
+- **Choice:** Over-cap `target_postings` edits are accepted and clamped down to `min(300, attempt_cap * min(results_per_page, 50))` with an explicit note in `run_notes` and `assumptions`, whereas unsafe/empty strings, `max_days_old` outside `1..365`, `target_postings < 10`, or malformed resume payloads trigger validation error re-prompts. Note: existing Phase A/B entries (`T-52`–`T-55`) already document graph-derived UI phases, the interrupt `kind` registry, `AppTest` isolation hooks, and `st.query_params` persistence.
+- **Alternatives:** Raising a hard error on over-cap `target_postings` (unnecessarily interrupts users who simply aimed higher than `API_CALLS_PER_ATTEMPT * 50` allows).
+- **Reversibility:** High; centralized in `validate_and_apply_plan_edit` (`src/scout/agent/nodes/review_plan.py`).
+
 ## Known Limitations
 
 1. **Sample-dependent LLM relevance:** Classification of adjacent job titles relies on Gemini reading truncated snippets and varies slightly across runs even on identical cached inputs.

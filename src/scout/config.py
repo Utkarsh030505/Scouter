@@ -3,6 +3,7 @@
 All model names, per-node thinking levels, API caps, and analytics thresholds
 live here so no module hardcodes operational limits.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -104,6 +105,8 @@ class Settings(BaseSettings):
     cache_dir: Path = Path(".cache")
 
     # --- Graph & analytics thresholds ---
+    review_plan: bool = False
+    max_plan_review_rounds: int = 2
     max_clarify_rounds: int = 2
     max_questions: int = 3
     max_fetch_attempts: int = 2

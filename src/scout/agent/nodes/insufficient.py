@@ -1,4 +1,5 @@
 """Insufficient-data terminal node for unsupported countries, provider outages, and thin data."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -33,9 +34,7 @@ def insufficient(state: ScoutState) -> dict[str, Any]:
     cc_clean = (country_code or "").strip().lower()
 
     if cc_clean and cc_clean not in COUNTRY_CURRENCY:
-        note = (
-            f"Unsupported country '{cc_clean}': Adzuna only covers {SUPPORTED_COUNTRIES}."
-        )
+        note = f"Unsupported country '{cc_clean}': Adzuna only covers {SUPPORTED_COUNTRIES}."
         summary = (
             f"Country code '{cc_clean}' for {location} is not supported by the Adzuna Jobs API. "
             f"Supported Adzuna country codes are: {SUPPORTED_COUNTRIES}."

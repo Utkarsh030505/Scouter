@@ -1,4 +1,5 @@
 """Search planning node: translates HiringRequest into a bounded SearchPlan."""
+
 from __future__ import annotations
 
 from typing import Any

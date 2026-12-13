@@ -1,4 +1,5 @@
 """Fetch-agent node: one LLM turn bound to search_jobs with deterministic fallback."""
+
 from __future__ import annotations
 
 from typing import Any

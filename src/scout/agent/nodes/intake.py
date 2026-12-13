@@ -1,4 +1,5 @@
 """Intake node: parses the hiring request and identifies blocking ambiguities."""
+
 from __future__ import annotations
 
 import re
@@ -21,6 +22,11 @@ def make_intake_node(llm_gateway: Any, settings: Settings):
 
     def intake(state: ScoutState) -> dict[str, Any]:
         raw_request = state.get("raw_request", "")
+        review_flag = (
+            bool(state["review_plan"])
+            if "review_plan" in state and state.get("review_plan") is not None
+            else bool(settings.review_plan)
+        )
         cleaned_request = _CONTROL_CHARS_RE.sub(" ", raw_request).strip()
         qa_history = list(state.get("qa_history", []))
         clarify_rounds = int(state.get("clarify_rounds", 0))
@@ -50,6 +56,7 @@ def make_intake_node(llm_gateway: Any, settings: Settings):
                 ),
                 "needs_clarification": True,
                 "questions": questions,
+                "review_plan": review_flag,
                 "assumptions": [],
                 "run_notes": run_notes,
             }
@@ -104,6 +111,7 @@ def make_intake_node(llm_gateway: Any, settings: Settings):
             "request": request,
             "needs_clarification": needs_clarification,
             "questions": questions,
+            "review_plan": review_flag,
             "assumptions": new_assumptions,
         }
         if run_notes:
