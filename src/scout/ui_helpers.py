@@ -28,7 +28,6 @@ _CONFIDENCE_CHIPS: dict[ConfidenceLevel, str] = {
     "Medium": '<span class="scout-chip scout-chip-medium">Medium confidence</span>',
     "Low": '<span class="scout-chip scout-chip-low">Low confidence</span>',
 }
-DARK_CARD_MARKER_HTML = '<span class="scout-dark-card-marker"></span>'
 _DEFAULT_CSS_PATH = Path(__file__).resolve().parents[2] / "assets" / "theme.css"
 
 

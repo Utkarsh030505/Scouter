@@ -93,14 +93,12 @@ def test_app_py_uses_unsafe_allow_html_only_with_static_css_and_fixed_markup() -
         arg0 = ast.unparse(node.args[0])
         allowed_calls.append(arg0)
         is_allowed = (
-            arg0 == "DARK_CARD_MARKER_HTML"
-            or arg0 == "confidence_chip_html(ins.confidence)"
+            arg0 == "confidence_chip_html(ins.confidence)"
             or arg0 in {'f"<style>{css}</style>"', "f'<style>{css}</style>'"}
         )
         assert is_allowed, f"Forbidden dynamic unsafe_allow_html argument in app.py: {arg0}"
 
-    assert len(allowed_calls) == 3
-    assert "DARK_CARD_MARKER_HTML" in allowed_calls
+    assert len(allowed_calls) == 2
     assert "confidence_chip_html(ins.confidence)" in allowed_calls
     assert load_theme_css().strip() != ""
 

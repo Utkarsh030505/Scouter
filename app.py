@@ -10,7 +10,6 @@ from scout.domain.schemas import MarketBrief
 from scout.infra.llm_gateway import BudgetExceeded, LLMOutputError, LLMUnavailable
 from scout.runner import resume_run, start_run
 from scout.ui_helpers import (
-    DARK_CARD_MARKER_HTML,
     ScoutUIResources,
     build_metrics_tables,
     build_ui_resources,
@@ -70,23 +69,22 @@ def _execute(
 def _render_brief_cards(brief: MarketBrief) -> None:
     st.markdown(f"## {brief.role} — {brief.location}")
     st.caption(f"Status: {brief.status} | Country: {brief.country_code or 'unknown'}")
-    with st.container(border=True):
+    with st.container(border=True, key="summary_card"):
         st.markdown("### Summary")
         st.markdown(brief.summary)
-    with st.container(border=True):
-        st.markdown(DARK_CARD_MARKER_HTML, unsafe_allow_html=True)
+    with st.container(border=True, key="outlook_dark_card"):
         st.markdown(f"### Hiring Outlook — {brief.hiring_outlook.rating}")
         st.markdown(brief.hiring_outlook.reason)
         st.caption(brief.run_notes.outlook_caveat)
     if brief.insights:
-        with st.container(border=True):
+        with st.container(border=True, key="insights_card"):
             st.markdown("### Key Insights")
             for ins in brief.insights:
                 st.markdown(ins.statement)
                 st.markdown(confidence_chip_html(ins.confidence), unsafe_allow_html=True)
                 st.caption(f"{ins.metric_key} | {format_sample_basis(ins)}")
     rec = brief.recommendations
-    with st.container(border=True):
+    with st.container(border=True, key="recommendations_card"):
         st.markdown("### Recommendations")
         st.markdown(f"**Suggested Title:** {rec.suggested_title}")
         st.markdown(f"**Target Salary Band:** {format_salary_recommendation(brief)}")
@@ -96,7 +94,7 @@ def _render_brief_cards(brief: MarketBrief) -> None:
             st.caption(rec.lead_skills_note)
     tables = build_metrics_tables(brief)
     if tables:
-        with st.container(border=True):
+        with st.container(border=True, key="metrics_card"):
             st.markdown("### Market Metrics")
             st.table(tables["summary"])
             col_a, col_b = st.columns(2)
@@ -138,8 +136,10 @@ def main() -> None:
     with st.sidebar:
         st.markdown("### Session & Quotas")
         st.text(f"Jobs mode: {cfg.jobs_mode}")
-        st.text(f"Adzuna calls: {format_adzuna_quota_text(res.call_budget)}")
-        st.text(f"Session runs: {st.session_state['run_count']} / {cfg.app_max_runs}")
+        adzuna_slot = st.empty()
+        adzuna_slot.text(f"Adzuna calls: {format_adzuna_quota_text(res.call_budget)}")
+        runs_slot = st.empty()
+        runs_slot.text(f"Session runs: {st.session_state['run_count']} / {cfg.app_max_runs}")
         entered_code = (
             st.text_input("Passcode", type="password", key="passcode_input")
             if cfg.app_passcode and cfg.app_passcode.get_secret_value()
@@ -165,6 +165,8 @@ def main() -> None:
             st.warning("Please enter a role and location before starting a run.")
         else:
             _execute(res, raw_request=raw_request.strip())
+            adzuna_slot.text(f"Adzuna calls: {format_adzuna_quota_text(res.call_budget)}")
+            runs_slot.text(f"Session runs: {st.session_state['run_count']} / {cfg.app_max_runs}")
             if st.session_state.get("last_result") and st.session_state["last_result"].interrupted:
                 st.rerun()
             result = st.session_state.get("last_result")
@@ -173,7 +175,7 @@ def main() -> None:
         st.warning(f"Run error: {st.session_state['last_error']}")
     if has_interrupt and result is not None:
         round_label = f" (Round {result.round})" if result.round else ""
-        with st.container(border=True):
+        with st.container(border=True, key="clarify_card"):
             st.markdown(f"### Clarify Search Target{round_label}")
             with st.form("clarify_form"):
                 answers = [

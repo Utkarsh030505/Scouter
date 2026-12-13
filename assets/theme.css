@@ -146,28 +146,32 @@ pre {
     box-shadow: none !important;
 }
 
-/* Cards: 12px radius hairline white cards + inverted dark outlook card */
-[data-testid="stVerticalBlockBorderWrapper"] {
-    background-color: var(--sc-canvas);
-    border: 1px solid var(--sc-hairline) !important;
+/* Cards: 12px radius hairline white cards + inverted dark outlook card (Streamlit 1.68 st-key-*) */
+.st-key-summary_card,
+.st-key-insights_card,
+.st-key-recommendations_card,
+.st-key-metrics_card,
+.st-key-clarify_card {
+    background-color: var(--sc-canvas) !important;
     border-radius: 12px !important;
-    padding: 20px 24px !important;
 }
 
-[data-testid="stVerticalBlockBorderWrapper"]:has(.scout-dark-card-marker) {
+.st-key-outlook_dark_card {
     background-color: var(--sc-canvas-night) !important;
     border: 1px solid #2c2c2c !important;
+    border-radius: 12px !important;
     color: var(--sc-on-dark) !important;
 }
 
-[data-testid="stVerticalBlockBorderWrapper"]:has(.scout-dark-card-marker) h2,
-[data-testid="stVerticalBlockBorderWrapper"]:has(.scout-dark-card-marker) h3,
-[data-testid="stVerticalBlockBorderWrapper"]:has(.scout-dark-card-marker) p,
-[data-testid="stVerticalBlockBorderWrapper"]:has(.scout-dark-card-marker) strong {
+.st-key-outlook_dark_card h2,
+.st-key-outlook_dark_card h3,
+.st-key-outlook_dark_card p,
+.st-key-outlook_dark_card strong,
+.st-key-outlook_dark_card span {
     color: var(--sc-on-dark) !important;
 }
 
-[data-testid="stVerticalBlockBorderWrapper"]:has(.scout-dark-card-marker) [data-testid="stCaptionContainer"] p {
+.st-key-outlook_dark_card [data-testid="stCaptionContainer"] p {
     color: var(--sc-ink-faint-dark) !important;
 }
 
