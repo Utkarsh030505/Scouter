@@ -1,5 +1,24 @@
 # Changelog
 
+## Phase 5 — Edge Cases, Polish & Samples
+
+- **Display, prose, and Adzuna attribution polish (`formatting.py`, `write_brief.py`, `render.py`, `runner.py`):**
+  - Enforced prompt + Python post-processing so `MarketStats` keyword-match caveats appear once in `Market Metrics`, summaries/insights rephrase source counts cleanly, and tautological `"last 30d: 100%"` recency is omitted when `search_window_days <= 30`.
+  - Added deterministic source-totals confidence capping (`insight_rests_on_source_totals`) so any insight resting on Adzuna keyword totals is capped at `Medium` even when the model omits `uses_source_totals`, plus a source-reported caveat in `Run Notes`.
+  - Added `sanitize_url()` to strip tracking query parameters (`?utm_source=<app_id>`) from `redirect_url` both at Adzuna mapping (`adzuna.py`) and defensively during output writes (`render.py`, `runner.py`, `write_brief.py`) while leaving raw `.cache/` responses untouched.
+  - Appended `Job data from [Adzuna](https://www.adzuna.com)` footer in `brief.md`.
+- **Windows console & non-interactive clarification (`cli.py`):**
+  - Reconfigured `stdout`/`stderr` to UTF-8 with `errors="replace"` at CLI startup so `"₹"` renders cleanly on Windows `cp1252` consoles without raising.
+  - Added repeatable `--answer` flag for automated runs while preserving positional requests and aborting before any job-search API call when the answer count differs from the clarifying questions asked.
+  - Added clean non-zero CLI exits without tracebacks for whitespace-only requests and Gemini `429`/daily-quota exhaustion.
+- **Section 16 edge-case hardening (`intake.py`, `routing.py`, `insufficient.py`, `plan_batches.py`, `prompts.py`):**
+  - Normalized control chars, wrapped requests in `<user_request>` delimiters, truncated inputs > 500 chars with a `Run Notes` warning, kept unresolved locations on `clarify`, and routed explicitly unsupported ISO countries directly to `insufficient` (with supported-country guidance).
+  - Separated `"Data source unavailable"` from `"No sufficient results found"` in `insufficient` and marked `< 30` broadened runs `"Directional only"`.
+- **Tests & Sample Runs:**
+  - Added `tests/graph/test_phase5_edge_cases.py` covering every Section 16 edge case (`95%` combined coverage across `domain/`, `routing.py`, and `write_brief.py`).
+  - Added committed samples under `samples/run_clear/` (`"Data Analyst, Bangalore"` replay) and `samples/run_ambiguous/` (`"Engineer, Texas"` live run + `questions.md`, `8/17` live cap).
+
+
 All notable changes to Talent Market Scout are documented by build phase.
 
 ## [Unreleased]

@@ -393,3 +393,48 @@ This log records significant architectural, operational, and scope decisions mad
 - **Why:** Leaving `minimal` in `config.py` while `.env` ran `medium` caused documentation/config drift; moreover, nuanced adjacent-title relevance classification (`T-40`) benefits from `"medium"` reasoning while costing negligible extra wall-clock time under the 12 RPM client-side rate limiter (`41.1s` pipeline duration, `calls=6, repair_retries=0`, `0` grounding warnings in Phase 4b replay).
 - **Cost / risk:** Slightly higher reasoning-token consumption on 6-batch (`300`-posting) runs.
 - **Revisit if:** Token budgets tighten or 300-posting throughput latency requires downgrading `THINKING_ANALYSE_BATCH` to `"low"`.
+
+### T-42 · Offline-first test pyramid with protocol fakes, synthetic fixtures, and opt-in `@pytest.mark.live`
+- **Phase:** 5
+- **Status:** Implemented
+- **Decision:** Keep default `pytest` (`-m 'not live'`) 100% offline using `respx` HTTP transports, scripted `FakeGateway` responses, synthetic job generators (`tests/fixtures/synthetic.py`), real `MemorySaver` threads, and real replay-cache verification, while isolating live API checks behind `@pytest.mark.live` and capturing each live sample at most once (`8/17` cap).
+- **Alternatives:** Running live Adzuna/Gemini tests in the default test suite or relying purely on mocked unit tests without full `StateGraph` integration tests.
+- **Why:** Preserves the 17-call pending-activation Adzuna ceiling and daily Gemini quota while testing the real graph transitions, CLI flags, console encoding, and URL sanitization (`95%` combined coverage across `domain/`, `routing.py`, and `write_brief.py`).
+- **Cost / risk:** Replay mode returns approximate fallbacks when stochastic query wording changes (`T-28`), so sample metadata documents exact live vs replay provenance.
+- **Revisit if:** Full Adzuna quota activation allows low-cost automated canary runs.
+
+### T-43 · Repeatable `--answer` CLI flag with pre-search mismatch guard (replacing variadic `--answers`)
+- **Phase:** 5
+- **Status:** Implemented
+- **Decision:** Expose a repeatable `--answer` CLI flag (`action="append"`) instead of a single variadic `--answers` argument, and abort before any `search_jobs` call (`exit 1`) if `len(answers)` does not match the clarifying questions generated at intake.
+- **Alternatives:** Positional/variadic `--answers A B` (`nargs="+"`) or letting mismatched runs continue silently into job fetching or interactive prompts.
+- **Why:** Variadic flags before or after positional arguments can swallow `"Engineer, Texas"`, while mismatched non-interactive answers against dynamic LLM clarifying questions would waste live Adzuna calls on mis-specified searches.
+- **Cost / risk:** Callers supply `--answer "A" --answer "B"` explicitly per round.
+- **Revisit if:** Clarification changes to fixed named CLI options (`--role`, `--city`).
+
+### T-44 · Explicit unsupported country -> `insufficient` vs unresolved location -> `clarify`, plus delimited 500-char intake
+- **Phase:** 5
+- **Status:** Implemented
+- **Decision:** Keep unresolved locations (`country_code=None`) on the `clarify` path so the user can disambiguate them, while routing ONLY explicitly recognized unsupported ISO country codes (`country_code not in COUNTRY_CURRENCY`) directly from `route_after_intake` to `insufficient` (`0` Adzuna calls, listing supported countries). Normalize control characters, wrap requests in `<user_request>` tags, and truncate `raw_request` at `500` characters (`MAX_RAW_REQUEST_CHARS`) with a `Run Notes` notice.
+- **Alternatives:** Sending unresolved locations straight to `insufficient` or passing arbitrary-length raw prompts unescaped into intake.
+- **Why:** `"Engineer"` or an ambiguous town can be resolved interactively, whereas countries outside Adzuna's supported set cannot succeed via further clarification and should fail immediately without wasting quota.
+- **Cost / risk:** Assumes `intake` distinguishes missing geography (`None`) from a valid non-supported ISO code.
+- **Revisit if:** Additional Adzuna countries are enabled in `config.py`.
+
+### T-45 · Deterministic `uses_source_totals` cap, `"Data source unavailable"` split, URL stripping, and Adzuna footer
+- **Phase:** 5
+- **Status:** Implemented
+- **Decision:** (1) Deterministically cap any insight resting on Adzuna `total_matches_by_query` counts at `Medium` via `insight_rests_on_source_totals` even when the LLM leaves `uses_source_totals=False`, omit tautological `"last 30d: 100%"` recency when `search_window_days <= 30`, and ban pasting `Market Metrics` caveats into prose; (2) Distinguish total provider failure (`unique == 0 and fetch_errors -> "Data source unavailable"`) from `"No sufficient results found"`; (3) Strip tracking query strings (`?utm_source=<app_id>`) via `sanitize_url()` on Adzuna mapping and output writes while leaving raw `.cache/` JSON untouched; (4) Append `Job data from [Adzuna](https://www.adzuna.com)` per Adzuna developer terms.
+- **Alternatives:** Relying strictly on LLM boolean `uses_source_totals`, showing `"No results"` on API outages, or rewriting raw `.cache/` files on disk.
+- **Why:** Aggregate keyword match counts cannot be verified against individual posting IDs; operators need transient API outages separated from genuine thin supply; and raw `.cache/` preserves replay fidelity while committed outputs remain free of tracking `app_id` tokens.
+- **Cost / risk:** Any coincidental insight number matching `total_matches_by_query` receives a conservative `Medium` cap.
+- **Revisit if:** Adzuna returns item-level provenance for category/total counts.
+
+### T-46 · Phase 5 scope boundaries: local currency retention, Windows UTF-8 console shim, and single live `"Engineer, Texas"` sample
+- **Phase:** 5
+- **Status:** Implemented
+- **Decision:** Retain each market's local Adzuna currency with an explicit assumption when a user asks for another currency (zero live FX conversion), call `sys.stdout.reconfigure(encoding="utf-8", errors="replace")` (and `stderr`) at CLI startup so `"₹"` never raises on Windows `cp1252`, and generate `samples/run_ambiguous/` from the single live `"Engineer, Texas"` run (`6 -> 8 / 17` calls) while documenting that subsequent `--jobs-mode replay` runs yield approximate cache fallbacks (`89` vs `93` unique). Streamlit UI (`app.py`) remains scoped to Phase 6.
+- **Alternatives:** Fetching external FX rates mid-pipeline, mutating `.cache/` lookups to synthesize query-exact replays, or requiring users on Windows to set `PYTHONUTF8=1`.
+- **Why:** Live FX dependencies widen failure surfaces without clear benefit over local-currency transparency; out-of-the-box Windows CLI execution crashed on `₹` printing without `reconfigure`; and one live US sample proves end-to-end HITL + predicted-salary filtering (`76` excluded) within quota.
+- **Cost / risk:** Cross-currency requests report local pay with a documented note, and `"Engineer, Texas"` replay outputs shift when `fetch_agent` chooses new query strings.
+- **Revisit if:** Phase 6 UI adds multi-currency display preferences or full quota unlocks broader live caching.

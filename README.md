@@ -2,7 +2,7 @@
 
 A human-in-the-loop LangGraph agent that turns a hiring request (role, location, optional details) into an evidence-backed market brief (JSON and Markdown).
 
-> **Status:** Phase 4b complete (client-ready 1–2 page `brief.md`, `evidence.md` sidecar, display-only formatting with zero raw decimals, multi-stat outlook, evidence-matched `skills_top` confidence, and unified `medium` thinking defaults).
+> **Status:** Phase 5 complete — CLI, LangGraph agent pipeline, Section 16 edge-case hardening, and recorded sample runs ready; Streamlit UI (`app.py`) in Phase 6. (client-ready 1–2 page `brief.md`, `evidence.md` sidecar, display-only formatting with zero raw decimals, multi-stat outlook, evidence-matched `skills_top` confidence, and unified `medium` thinking defaults).
 
 ## Setup
 
@@ -25,7 +25,7 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 > [!NOTE]
 > **Throughput:** The client-side `InMemoryRateLimiter` caps Gemini calls at 12 RPM (`0.2` RPS, 80% of the 15 RPM free-tier limit). Even though `Send` fans out `analyse_batch` workers concurrently (`MAX_CONCURRENCY=3`), the rate limiter serializes outbound Gemini requests at ~5s intervals, so a typical run takes ~30–60 seconds depending on batch count.
 
-## Usage
+## CLI Flags & Usage
 
 ### CLI (`cli.py`)
 
@@ -33,24 +33,25 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 # Default replay mode (uses Gemini + recorded .cache/adzuna/ responses; 0 live Adzuna calls)
 .\.venv\Scripts\python.exe cli.py "Data Analyst, Bangalore" --jobs-mode replay
 
-# Save brief outputs to a custom folder instead of outputs/<UTC timestamp>/
-.\.venv\Scripts\python.exe cli.py "Data Analyst, Bangalore" --jobs-mode replay --out outputs\my_run
+# Non-interactive clarification with repeatable --answer flags
+.\.venv\Scripts\python.exe cli.py "Engineer, Texas" --jobs-mode replay --answer "Software Engineer" --answer "Austin, Texas" --out outputs\my_run
 
 # Offline mode (uses Gemini + trimmed tests/fixtures/ via FixtureProvider)
 .\.venv\Scripts\python.exe cli.py "Data Analyst, Bangalore" --offline
 
-# Ambiguous request (pauses with clarifying questions, then resumes on the same thread)
+# Interactive ambiguous request (pauses with clarifying questions, then resumes on the same thread)
 .\.venv\Scripts\python.exe cli.py "Engineer, Texas" --offline
 ```
 
 **CLI Flags & Outputs:**
 - `--offline`: Force `FixtureProvider` (trimmed `tests/fixtures/` files; 0 Adzuna network or cache access).
 - `--jobs-mode {live,replay}`: Override `JOBS_MODE` (`replay` reads `.cache/adzuna/`; `live` queries Adzuna and always records responses to `.cache/adzuna/`).
+- `--answer TEXT`: Supply non-interactive clarification answers (repeatable, e.g. `--answer "Software Engineer" --answer "Austin, Texas"`). Omit to answer interactively. If the count differs from the clarifying questions asked, the CLI prints the questions and aborts before making any job-search call.
 - `--out PATH`: Write outputs into `PATH` instead of `outputs/<YYYYMMDD_HHMMSS>/` (git-ignored except `samples/`).
-- **Written files:**
+- **Written files (all UTF-8 encoded with tracking query params stripped from posting URLs; console `stdout`/`stderr` also reconfigured to UTF-8 with replacement on Windows):**
   - `brief.json`: Validated `MarketBrief` JSON (`model_dump_json(indent=2)`) including `stats`, `run_notes`, per-metric `evidence` posting IDs, and `evidence_appendix` (`id`, `title`, `company`, `url`).
-  - `brief.md`: Compact 1–2 page deterministically rendered Markdown brief with formatted display values (INR lakhs with bracketed full INR, integer percentages/days, original employer spellings, repeated skills + singleton collapse, no inline appendix table, and pointer to `evidence.md`).
-  - `evidence.md`: Sidecar Markdown appendix containing the per-metric `evidence` ID lists and full `Posting Citations` table.
+  - `brief.md`: Compact 1–2 page deterministically rendered Markdown brief with formatted display values (INR lakhs with bracketed full INR, integer percentages/days, original employer spellings, repeated skills + singleton collapse, no inline appendix table, and pointer to `evidence.md` plus Adzuna footer).
+  - `evidence.md`: Sidecar Markdown appendix containing the per-metric `evidence` ID lists and full `Posting Citations` table with sanitized URLs.
   - `questions.md`: Written when clarification questions were asked during the run.
 
 ### Lint & Tests (Offline by Default)
@@ -60,6 +61,12 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
+## Sample Outputs
+
+See [samples/README.md](samples/README.md) for committed end-to-end sample outputs:
+- [samples/run_clear/](samples/run_clear/) — `"Data Analyst, Bangalore"` (`in` replay, zero clarifying questions, `₹14.5 lakh` median INR pay, `SQL`/`Python` lead skills with thin-evidence note)
+- [samples/run_ambiguous/](samples/run_ambiguous/) — `"Engineer, Texas"` (`us` live HITL pause captured in [questions.md](samples/run_ambiguous/questions.md), `76` predicted salaries excluded, `USD 169,050` / displayed `USD 169,000` median pay)
+
 ## Project Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — LangGraph design, state schema, routing, and layering
@@ -67,3 +74,7 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 - [SECURITY.md](SECURITY.md) — Secrets handling, prompt-injection posture, and quota protections
 - [TESTING.md](TESTING.md) — Offline unit/graph testing strategy and opt-in live tests
 - [CHANGELOG.md](CHANGELOG.md) — Phase-by-phase change history
+
+## Attribution
+
+Job data from [Adzuna](https://www.adzuna.com).

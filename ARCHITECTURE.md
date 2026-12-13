@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** Phase 4b complete (HITL intake, fetch/broadening loop, `Send` parallel batch analysis at `medium` thinking, deterministic analytics + display formatting, client-ready `brief.md` + `evidence.md`, and `insufficient_data` path).
+> **Status:** Phase 5 complete (HITL intake with 500-char sanitization & unsupported-country routing, fetch/broadening loop, `Send` parallel batch analysis at `medium` thinking, deterministic analytics + display formatting, client-ready `brief.md` + `evidence.md`, Section 16 edge-case hardening, and recorded sample runs).
 
 ## Layering
 
@@ -20,6 +20,7 @@ flowchart TD
     intake --> route_after_intake{route_after_intake}
     route_after_intake -- "needs_clarification & questions & rounds < 2" --> clarify["clarify (interrupt)"]
     clarify --> intake
+    route_after_intake -- "explicitly unsupported country" --> insufficient
     route_after_intake -- "clear or round limit reached" --> plan_search
     plan_search --> fetch_agent["fetch_agent (bound search_jobs tool)"]
     fetch_agent --> execute_tool_calls
@@ -70,15 +71,15 @@ flowchart TD
 
 | Node | Type | Responsibility |
 |---|---|---|
-| `intake` | LLM (`structured(IntakeResult)`) | Parses `raw_request` + `qa_history`; asks <=3 clarifying questions when blocked; enforces round-cap assumptions. |
+| `intake` | LLM (`structured(IntakeResult)`) | Strips control chars, truncates >500 chars with a run note, wraps input in `<user_request>` delimiters, routes unresolved locations through `clarify`, flags explicitly unsupported ISO countries directly to `insufficient`, and enforces round-cap assumptions. |
 | `clarify` | `interrupt()`, no LLM | Zero side effects before `interrupt()`; records `QAPair`s and increments `clarify_rounds` on resume. |
 | `plan_search` | LLM (`structured(SearchPlan)`) | Generates `<= 4` title variants, `location_query`, `max_days_old`, `target_postings`. |
 | `fetch_agent` | LLM (`tool_call([search_jobs])`) | Single tool-calling turn bounded by `API_CALLS_PER_ATTEMPT`; deterministic fallback on empty tool calls. |
 | `execute_tool_calls` | Python | Enforces attempt allotment, invokes `search_jobs` (`content_and_artifact`), merges postings via `merge_dedupe` and match totals via `total_matches_by_query`. |
 | `assess` | Python | Counts title-token overlap (`relevant_prefilter_count`). |
 | `broaden` | Python | 2-rung broadening ladder (days/variants, then strip seniority/`what_or`/location+distance). |
-| `plan_batches` | Python | Sorts newest first, caps at `MAX_POSTINGS_ANALYSED=300`, chunks into `BATCH_SIZE=50` batches. |
+| `plan_batches` | Python | Sorts newest first, caps at `MAX_POSTINGS_ANALYSED=300`, chunks into `BATCH_SIZE=50` batches, and adds a `"Directional only"` note if proceeding after 2 broadenings with `< 30` postings. |
 | `analyse_batch` | LLM (`Send` worker, `thinking=medium`) | Classifies `relevant` (requiring core work on adjacent titles) and extracts `<= 12` concrete tools/skills per `<posting ref="Pn">`; marks omitted/failed refs unanalysed without crashing. |
 | `compute_stats` | Python (`domain/analytics/`) | Joins batch results back to `Posting.id`s, computes `DemandStats` (original top-employer spellings, `distinct_employers`, `top_titles`, `total_matches_by_query`), `SalaryStats`, repeated skills (`>= 2`) + `singleton_skills_count` + raw unknown casing, per-metric `postings_behind` + confidence tags, and metric-matched `evidence` IDs (`<= 50`/metric). |
-| `write_brief` | LLM (`structured(BriefDraft)`) + Python | Sends float-free display stats JSON + rubric (zero raw postings), repairs invalid `metric_key`/`suggested_title`/`skills_named`/raw floats/one-signal `outlook_reason`, sets `skills_top` `postings_behind = min(named skill counts)` + `evidence["skills_top"]` + `lead_skills` (`>= LEAD_SKILL_MIN_POSTINGS`), runs grounding warnings, falls back deterministically on failure/budget errors, and renders `brief_markdown`. |
-| `insufficient` | Python (no LLM) | Sets `status="insufficient_data"` when `< 5` prefilter-relevant postings remain after 2 broadenings and outputs an honest `MarketBrief` + Markdown with widening suggestions. |
+| `write_brief` | LLM (`structured(BriefDraft)`) + Python | Sends float-free display stats JSON (dropping tautological 30d share when window <= 30d) + rubric (zero raw postings), repairs invalid `metric_key`/`suggested_title`/`skills_named`/raw floats/pasted match caveats/one-signal `outlook_reason`, sets `skills_top` `postings_behind = min(named skill counts)` + `evidence["skills_top"]` + `lead_skills` (`>= LEAD_SKILL_MIN_POSTINGS`), deterministically caps source-total insights at `Medium`, runs grounding warnings, sanitizes evidence URLs, falls back deterministically on failure/budget errors, and renders `brief_markdown` with Adzuna attribution footer. |
+| `insufficient` | Python (no LLM) | No-LLM terminal node distinguishing explicitly unsupported countries (lists supported countries), `"Data source unavailable"` (`unique == 0` with `fetch_errors`), and `"No sufficient results found"` (`< 5` relevant), outputting `status="insufficient_data"` Markdown + JSON. |
