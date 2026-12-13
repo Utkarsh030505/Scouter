@@ -1,0 +1,222 @@
+/* Monochrome surface system with single emerald CTA */
+
+:root {
+    --sc-primary: #3ecf8e;
+    --sc-primary-deep: #24b47e;
+    --sc-ink: #171717;
+    --sc-ink-mute: #707070;
+    --sc-ink-faint-dark: #b2b2b2;
+    --sc-on-dark: #ffffff;
+    --sc-canvas: #ffffff;
+    --sc-canvas-soft: #fafafa;
+    --sc-canvas-night: #1c1c1c;
+    --sc-hairline: #dfdfdf;
+    --sc-hairline-strong: #c7c7c7;
+    --sc-font-sans: Circular, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --sc-font-mono: ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+html,
+body,
+[data-testid="stAppViewContainer"] {
+    background-color: var(--sc-canvas);
+    color: var(--sc-ink);
+    font-family: var(--sc-font-sans);
+    font-weight: 400;
+}
+
+[data-testid="stMainBlockContainer"],
+.block-container {
+    max-width: 880px !important;
+    padding-top: 2.25rem !important;
+    padding-bottom: 3rem !important;
+}
+
+[data-testid="stSidebar"] {
+    background-color: var(--sc-canvas-soft);
+    border-right: 1px solid var(--sc-hairline);
+}
+
+h1 {
+    font-family: var(--sc-font-sans) !important;
+    font-size: 36px !important;
+    font-weight: 500 !important;
+    line-height: 1.15 !important;
+    letter-spacing: -0.72px !important;
+    color: var(--sc-ink) !important;
+}
+
+h2 {
+    font-family: var(--sc-font-sans) !important;
+    font-size: 22px !important;
+    font-weight: 500 !important;
+    line-height: 1.2 !important;
+    letter-spacing: -0.22px !important;
+    color: var(--sc-ink) !important;
+}
+
+h3 {
+    font-family: var(--sc-font-sans) !important;
+    font-size: 18px !important;
+    font-weight: 500 !important;
+    line-height: 1.4 !important;
+    letter-spacing: 0 !important;
+    color: var(--sc-ink) !important;
+}
+
+p,
+li,
+label {
+    font-family: var(--sc-font-sans);
+    color: var(--sc-ink);
+}
+
+code,
+pre {
+    font-family: var(--sc-font-mono) !important;
+}
+
+[data-testid="stCaptionContainer"] p,
+.scout-muted {
+    color: var(--sc-ink-mute) !important;
+    font-size: 13px !important;
+}
+
+/* Buttons: 6px square-ish radius, dark ink on emerald CTA */
+.stButton > button,
+.stFormSubmitButton > button,
+.stDownloadButton > button {
+    border-radius: 6px !important;
+    font-family: var(--sc-font-sans) !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    padding: 8px 16px !important;
+    min-height: 36px !important;
+}
+
+.stButton > button[kind="primary"],
+.stFormSubmitButton > button[kind="primary"] {
+    background-color: var(--sc-primary) !important;
+    color: var(--sc-ink) !important;
+    border: 1px solid var(--sc-primary) !important;
+}
+
+.stButton > button[kind="primary"] p,
+.stFormSubmitButton > button[kind="primary"] p {
+    color: var(--sc-ink) !important;
+    font-weight: 500 !important;
+}
+
+.stButton > button[kind="primary"]:hover,
+.stFormSubmitButton > button[kind="primary"]:hover,
+.stButton > button[kind="primary"]:active,
+.stFormSubmitButton > button[kind="primary"]:active {
+    background-color: var(--sc-primary-deep) !important;
+    border-color: var(--sc-primary-deep) !important;
+    color: var(--sc-ink) !important;
+}
+
+.stButton > button[kind="secondary"],
+.stFormSubmitButton > button[kind="secondary"],
+.stDownloadButton > button {
+    background-color: var(--sc-canvas) !important;
+    color: var(--sc-ink) !important;
+    border: 1px solid var(--sc-hairline-strong) !important;
+}
+
+.stDownloadButton > button:hover,
+.stButton > button[kind="secondary"]:hover {
+    background-color: var(--sc-canvas-soft) !important;
+    border-color: var(--sc-ink) !important;
+}
+
+/* Text inputs: hairline border, 6px radius */
+[data-testid="stTextInput"] input {
+    background-color: var(--sc-canvas) !important;
+    color: var(--sc-ink) !important;
+    border: 1px solid var(--sc-hairline) !important;
+    border-radius: 6px !important;
+    padding: 8px 12px !important;
+    min-height: 38px !important;
+}
+
+[data-testid="stTextInput"] input:focus {
+    border-color: var(--sc-ink) !important;
+    box-shadow: none !important;
+}
+
+/* Cards: 12px radius hairline white cards + inverted dark outlook card */
+[data-testid="stVerticalBlockBorderWrapper"] {
+    background-color: var(--sc-canvas);
+    border: 1px solid var(--sc-hairline) !important;
+    border-radius: 12px !important;
+    padding: 20px 24px !important;
+}
+
+[data-testid="stVerticalBlockBorderWrapper"]:has(.scout-dark-card-marker) {
+    background-color: var(--sc-canvas-night) !important;
+    border: 1px solid #2c2c2c !important;
+    color: var(--sc-on-dark) !important;
+}
+
+[data-testid="stVerticalBlockBorderWrapper"]:has(.scout-dark-card-marker) h2,
+[data-testid="stVerticalBlockBorderWrapper"]:has(.scout-dark-card-marker) h3,
+[data-testid="stVerticalBlockBorderWrapper"]:has(.scout-dark-card-marker) p,
+[data-testid="stVerticalBlockBorderWrapper"]:has(.scout-dark-card-marker) strong {
+    color: var(--sc-on-dark) !important;
+}
+
+[data-testid="stVerticalBlockBorderWrapper"]:has(.scout-dark-card-marker) [data-testid="stCaptionContainer"] p {
+    color: var(--sc-ink-faint-dark) !important;
+}
+
+/* Alerts stay strictly neutral/monochrome so primary emerald remains the single chromatic focus */
+[data-testid="stAlert"] {
+    background-color: var(--sc-canvas-soft) !important;
+    color: var(--sc-ink) !important;
+    border: 1px solid var(--sc-hairline-strong) !important;
+    border-radius: 8px !important;
+}
+
+/* Monochrome confidence pills (weight/fill only, never color) */
+.scout-chip {
+    display: inline-block;
+    border-radius: 9999px;
+    padding: 2px 8px;
+    font-size: 12px;
+    line-height: 1.45;
+    font-weight: 500;
+    vertical-align: middle;
+}
+
+.scout-chip-high {
+    background-color: #171717;
+    color: #ffffff;
+    border: 1px solid #171717;
+}
+
+.scout-chip-medium {
+    background-color: #ffffff;
+    color: #171717;
+    border: 1px solid #c7c7c7;
+}
+
+.scout-chip-low {
+    background-color: #fafafa;
+    color: #707070;
+    border: 1px solid #dfdfdf;
+}
+
+/* Clean market metric tables */
+[data-testid="stTable"] table {
+    border: 1px solid var(--sc-hairline) !important;
+    border-radius: 8px !important;
+}
+
+[data-testid="stTable"] th {
+    background-color: var(--sc-canvas-soft) !important;
+    color: var(--sc-ink) !important;
+    font-weight: 500 !important;
+    border-bottom: 1px solid var(--sc-hairline) !important;
+}

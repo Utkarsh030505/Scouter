@@ -3,17 +3,134 @@ from __future__ import annotations
 
 import hmac
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from scout.agent.graph import GraphDeps, build_graph, make_checkpointer
 from scout.agent.nodes.execute_tool_calls import APPROXIMATE_REPLAY_NOTE
 from scout.config import Settings, get_settings
-from scout.domain.formatting import sanitize_url
-from scout.domain.schemas import MarketBrief
+from scout.domain.formatting import (
+    clean_query_matches,
+    format_days,
+    format_percent,
+    format_salary_band,
+    is_tautological_30d,
+    sanitize_url,
+)
+from scout.domain.schemas import ConfidenceLevel, Insight, MarketBrief
 from scout.infra.jobs.adzuna import AdzunaProvider
 from scout.infra.jobs.cache import AdzunaCallBudget, AdzunaDiskCache
 from scout.infra.llm_gateway import LLMGateway
 from scout.render import render_evidence_markdown
+
+_CONFIDENCE_CHIPS: dict[ConfidenceLevel, str] = {
+    "High": '<span class="scout-chip scout-chip-high">High confidence</span>',
+    "Medium": '<span class="scout-chip scout-chip-medium">Medium confidence</span>',
+    "Low": '<span class="scout-chip scout-chip-low">Low confidence</span>',
+}
+DARK_CARD_MARKER_HTML = '<span class="scout-dark-card-marker"></span>'
+_DEFAULT_CSS_PATH = Path(__file__).resolve().parents[2] / "assets" / "theme.css"
+
+
+def load_theme_css(path: Path | None = None) -> str:
+    """Read our static UI stylesheet for one-time injection into Streamlit."""
+    css_path = path or _DEFAULT_CSS_PATH
+    if not css_path.exists():
+        return ""
+    return css_path.read_text(encoding="utf-8")
+
+
+def confidence_chip_html(confidence: str) -> str:
+    """Return fixed monochrome chip HTML strictly from the allowed enum (no interpolation)."""
+    if confidence not in _CONFIDENCE_CHIPS:
+        raise ValueError(f"Unsupported confidence level: {confidence!r}")
+    return _CONFIDENCE_CHIPS[confidence]  # type: ignore[index]
+
+
+def format_sample_basis(insight: Insight) -> str:
+    """Format an insight's sample count in plain text (no floats)."""
+    if (
+        insight.base_sample_size is not None
+        and insight.base_sample_size != insight.postings_behind
+    ):
+        return f"{insight.postings_behind} of {insight.base_sample_size} postings"
+    return f"{insight.postings_behind} postings behind"
+
+
+def format_salary_recommendation(brief: MarketBrief) -> str:
+    """Format the Target Salary Band line cleanly for the Recommendations card."""
+    sb = brief.recommendations.salary_band
+    if sb is None:
+        return "Insufficient disclosed pay data"
+    band = format_salary_band(sb.p25, sb.median, sb.p75, sb.currency)
+    n_disc = (
+        sb.n_disclosed
+        if sb.n_disclosed is not None
+        else (brief.stats.salary.n_disclosed if brief.stats else None)
+    )
+    sb_conf = sb.confidence or (
+        brief.stats.confidence_by_metric.get("salary_range") if brief.stats else None
+    )
+    if n_disc is not None and sb_conf is not None:
+        return f"{band} (based on {n_disc} postings, {sb_conf} confidence)"
+    if n_disc is not None:
+        return f"{band} (based on {n_disc} postings)"
+    return band
+
+
+def build_metrics_tables(brief: MarketBrief) -> dict[str, list[dict[str, Any]]]:
+    """Build clean flat table rows for Market Metrics display in Streamlit."""
+    if brief.stats is None:
+        return {}
+    d = brief.stats.demand
+    s = brief.stats.salary
+    denom = d.relevant_count
+    age_disp = format_days(d.median_age_days) if d.median_age_days is not None else "unknown"
+    summary_rows: list[dict[str, Any]] = [
+        {
+            "Metric": "Sampled Postings",
+            "Value": f"{d.relevant_count} relevant of {d.total_analysed} analysed",
+        },
+        {"Metric": "Distinct Employers", "Value": str(d.distinct_employers)},
+        {"Metric": "Median Posting Age", "Value": age_disp},
+        {"Metric": "Posted in Last 7 Days", "Value": format_percent(d.share_last_7_days)},
+    ]
+    if not is_tautological_30d(d.share_last_30_days, d.search_window_days):
+        summary_rows.append(
+            {"Metric": "Posted in Last 30 Days", "Value": format_percent(d.share_last_30_days)}
+        )
+    pay_val = (
+        f"Insufficient ({s.n_disclosed} of {denom}, {format_percent(s.disclosure_share)})"
+        if s.insufficient_pay_data
+        else (
+            f"{s.n_disclosed} of {denom} ({format_percent(s.disclosure_share)}) — "
+            f"{format_salary_band(s.p25 or 0, s.median or 0, s.p75 or 0, s.currency)}"
+        )
+    )
+    summary_rows.append({"Metric": f"Compensation ({s.currency}, {s.period})", "Value": pay_val})
+
+    query_rows = [
+        {"Query": q, "Keyword Matches (Upper Bound)": f"{cnt:,}"}
+        for q, cnt in clean_query_matches(d.total_matches_by_query).items()
+    ]
+    title_rows = [{"Normalized Title": t.title, "Count": t.count} for t in d.top_titles]
+    employer_rows = [{"Employer": e.name, "Postings": e.count} for e in d.top_employers]
+    skill_rows = [
+        {
+            "Skill": sk.skill,
+            "Postings": f"{sk.n_postings} of {denom}",
+            "Share": format_percent(sk.share),
+        }
+        for sk in brief.stats.top_skills
+        if sk.n_postings >= 2
+    ]
+    return {
+        "summary": summary_rows,
+        "queries": query_rows,
+        "titles": title_rows,
+        "employers": employer_rows,
+        "skills": skill_rows,
+    }
 
 
 @dataclass
