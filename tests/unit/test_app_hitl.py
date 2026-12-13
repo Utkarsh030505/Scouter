@@ -470,6 +470,25 @@ def test_interrupt_registries_dispatch_by_kind() -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_apptest_clear_request_completes_without_interrupt() -> None:
+    resources, _ = _build_fake_ui_resources()
+    set_ui_resource_factory(lambda: resources)
+
+    at = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at.run()
+    assert not at.exception
+
+    at.text_input[0].set_value("Data Analyst, Bangalore")
+    next(b for b in at.button if b.label == "Run analysis").click().run()
+    assert not at.exception
+    assert "Clarify Search Target" not in "\n".join(m.value for m in at.markdown)
+    assert "Review Search Plan" not in "\n".join(m.value for m in at.markdown)
+    assert any("Status: ok" in c.value for c in at.caption)
+    assert {"Download brief.md", "Download brief.json"}.issubset(
+        {d.label for d in at.download_button}
+    )
+
+
 def test_apptest_clarify_pause_resume_full_brief() -> None:
     resources, _ = _build_fake_ui_resources()
     set_ui_resource_factory(lambda: resources)

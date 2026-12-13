@@ -23,6 +23,7 @@ Concise walkthrough of the two optional stretch capabilities added on `feature/b
   - `test_interrupt_registries_dispatch_by_kind`
   - `test_process_level_thread_flight_lock_and_refresh_during_resume`
 - End-to-end offline Streamlit `AppTest` (`AppTest.from_file("app.py")`):
+  - `test_apptest_clear_request_completes_without_interrupt`
   - `test_apptest_clarify_pause_resume_full_brief`
   - `test_apptest_vague_answers_hit_round_cap_and_show_note`
   - `test_apptest_rerun_after_submit_does_not_reinvoke_graph`
