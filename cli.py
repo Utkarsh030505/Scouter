@@ -127,7 +127,19 @@ def _print_summary(state: dict[str, Any], *, out_dir: Path, elapsed_s: float) ->
     print(f"Outputs saved to: {out_dir}")
 
 
+def _configure_console_encoding() -> None:
+    """Reconfigure stdout/stderr to UTF-8 with replacement on Windows cp1252 consoles."""
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_console_encoding()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser(description="Talent Market Scout CLI")
     parser.add_argument(
@@ -155,11 +167,23 @@ def main(argv: list[str] | None = None) -> int:
             "(default outputs/<ts>/)."
         ),
     )
+    parser.add_argument(
+        "--answer",
+        action="append",
+        dest="answers",
+        default=None,
+        help=(
+            "Provide a clarification answer non-interactively (repeat once per question, e.g. "
+            "--answer 'Software Engineer' --answer 'Austin, Texas')."
+        ),
+    )
     args = parser.parse_args(argv)
 
     raw_request = args.request
-    if not raw_request:
+    if raw_request is None:
         raw_request = input("Enter hiring request (role, location, optional details): ").strip()
+    else:
+        raw_request = raw_request.strip()
     if not raw_request:
         print("Hiring request cannot be empty.", file=sys.stderr)
         return 1
@@ -193,13 +217,30 @@ def main(argv: list[str] | None = None) -> int:
             on_node_update=_print_node_progress,
             max_concurrency=max_concurrency,
         )
+        pending_answers = list(args.answers) if args.answers is not None else None
         while result.interrupted:
             round_label = f" (round {result.round})" if result.round else ""
             print(f"\nClarifying questions{round_label}:")
-            answers: list[str] = []
-            for idx, question in enumerate(result.questions, 1):
-                print(f"  {idx}. {question}")
-                answers.append(input(f"  Answer {idx}: ").strip())
+            if pending_answers is not None:
+                for idx, question in enumerate(result.questions, 1):
+                    print(f"  {idx}. {question}")
+                if len(pending_answers) != len(result.questions):
+                    print(
+                        f"Error: expected {len(result.questions)} answer(s) for clarifying "
+                        f"questions{round_label}, got {len(pending_answers)} via --answer. "
+                        "Aborting before any job-search API call.",
+                        file=sys.stderr,
+                    )
+                    return 1
+                answers = list(pending_answers)
+                pending_answers = []
+                for idx, ans in enumerate(answers, 1):
+                    print(f"  Answer {idx}: {ans}")
+            else:
+                answers = []
+                for idx, question in enumerate(result.questions, 1):
+                    print(f"  {idx}. {question}")
+                    answers.append(input(f"  Answer {idx}: ").strip())
             result = resume_run(
                 graph,
                 result.thread_id,

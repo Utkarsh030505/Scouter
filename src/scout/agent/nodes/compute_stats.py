@@ -76,6 +76,7 @@ def make_compute_stats_node(settings: Settings):
             total_analysed=total_batched,
             total_matches_by_query=total_matches_by_query,
             total_matches_label=matches_label,
+            search_window_days=days_window or 30,
         )
         salary_stats, salary_ev, salary_consistent = compute_salary_stats(
             relevant_postings,
@@ -185,6 +186,11 @@ def make_compute_stats_node(settings: Settings):
             f"(below_floor={salary_stats.floor_dropped}, "
             f"tukey_3x_iqr={salary_stats.tukey_dropped}).",
         ]
+        if total_matches_by_query:
+            run_notes.append(
+                "Adzuna total match counts are source-reported keyword totals and cannot be "
+                "traced to individual postings."
+            )
         if failed_batches > 0:
             run_notes.append(
                 f"Failed analysis batches: {failed_batches} "

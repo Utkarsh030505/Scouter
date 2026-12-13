@@ -129,6 +129,7 @@ class DemandStats(BaseModel):
     relevant_count: int
     total_analysed: int
     distinct_employers: int = 0
+    search_window_days: int = 30
     median_age_days: float | None = None
     share_last_7_days: float = 0.0
     share_last_30_days: float = 0.0
@@ -185,6 +186,7 @@ class InsightDraft(BaseModel):
     statement: str
     metric_key: MetricKey
     skills_named: list[str] = Field(default_factory=list)
+    uses_source_totals: bool = False
 
 
 class BriefDraft(BaseModel):

@@ -34,7 +34,8 @@ def make_plan_batches_node(settings: Settings):
             and relevant < settings.min_relevant_postings
         ):
             run_notes.append(
-                f"continued with {relevant} postings after {attempts} broadenings"
+                f"Directional only: continued with {relevant} postings after {attempts} "
+                f"broadenings (below target {settings.min_relevant_postings})."
             )
         if len(sorted_postings) > cap:
             run_notes.append(

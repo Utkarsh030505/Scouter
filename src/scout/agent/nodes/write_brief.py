@@ -16,10 +16,11 @@ from scout.domain.formatting import (
     clean_query_matches,
     format_days,
     format_percent,
-    format_query_matches_line,
     format_salary,
     format_salary_band,
+    is_tautological_30d,
     round_salary,
+    sanitize_url,
 )
 from scout.domain.schemas import (
     BriefDraft,
@@ -240,6 +241,46 @@ def _allowed_metric_keys(stats: MarketStats) -> list[MetricKey]:
     return keys
 
 
+def _rephrase_query_matches(total_matches_by_query: dict[str, int]) -> str:
+    """Rephrase query match totals concisely for prose without pasting the full caveat."""
+    cleaned = clean_query_matches(total_matches_by_query)
+    if not cleaned:
+        return "no source-reported keyword match counts recorded"
+    parts = [f"{cnt:,} keyword matches for '{query}'" for query, cnt in cleaned.items()]
+    if len(parts) == 1:
+        return f"Adzuna reports {parts[0]} (upper bound)"
+    return "Adzuna reports " + " and ".join(parts) + " (upper bounds)"
+
+
+def insight_rests_on_source_totals(ins: InsightDraft, stats: MarketStats) -> bool:
+    """Deterministically detect whether an insight relies on Adzuna source-reported totals."""
+    if ins.uses_source_totals:
+        return True
+    cleaned = clean_query_matches(stats.demand.total_matches_by_query)
+    if not cleaned:
+        return False
+    lowered = ins.statement.lower()
+    if any(
+        marker in lowered
+        for marker in (
+            "keyword match",
+            "total match",
+            "source-reported",
+            "upper bound",
+            "adzuna report",
+        )
+    ):
+        return True
+    sample_nums = {stats.demand.relevant_count, stats.demand.total_analysed}
+    for cnt in cleaned.values():
+        if cnt in sample_nums:
+            continue
+        for token in {str(cnt), f"{cnt:,}"}:
+            if re.search(rf"(?<!\d){re.escape(token)}(?!\d)", ins.statement):
+                return True
+    return False
+
+
 def _validate_draft(
     draft: BriefDraft,
     *,
@@ -256,6 +297,10 @@ def _validate_draft(
             raise ValueError(
                 f"Insight metric_key {ins.metric_key!r} is not valid for available stats "
                 f"{sorted(allowed_keys)}."
+            )
+        if "do not add them together" in ins.statement.lower():
+            raise ValueError(
+                "Rephrase keyword match numbers naturally; do not paste the Market Metrics caveat."
             )
         bad_dec = find_raw_decimal(ins.statement)
         if bad_dec is not None:
@@ -286,6 +331,10 @@ def _validate_draft(
             resolved_skills_by_idx[idx] = canonical_named
 
     for label, text in (("summary", draft.summary), ("outlook_reason", draft.outlook_reason)):
+        if label == "summary" and "do not add them together" in text.lower():
+            raise ValueError(
+                "Rephrase keyword match numbers in summary; do not paste the caveat string."
+            )
         bad_dec = find_raw_decimal(text)
         if bad_dec is not None:
             raise ValueError(
@@ -320,9 +369,7 @@ def _build_fallback_brief_draft(
     d = stats.demand
     s = stats.salary
     title = allowed_titles[0] if allowed_titles else request.role
-    matches_line = format_query_matches_line(
-        d.total_matches_by_query, label=d.total_matches_label
-    )
+    matches_prose = _rephrase_query_matches(d.total_matches_by_query)
     pct_7d = format_percent(d.share_last_7_days)
     pct_30d = format_percent(d.share_last_30_days)
     pct_pay = format_percent(s.disclosure_share)
@@ -351,18 +398,23 @@ def _build_fallback_brief_draft(
         skills_phrase = "thin evidence (none met minimum threshold)"
 
     summary = (
-        f"In a sample of {d.total_analysed} postings from the last 30 days for "
-        f"{request.role} in {request.location}, {d.relevant_count} were true matches "
-        f"(query totals: {matches_line}). {pay_sentence} Lead concrete skills with repeat "
-        f"evidence include {skills_phrase}."
+        f"In a sample of {d.total_analysed} postings from the last {d.search_window_days} days "
+        f"for {request.role} in {request.location}, {d.relevant_count} were true matches, while "
+        f"{matches_prose}. {pay_sentence} Lead concrete skills include {skills_phrase}."
     )
+
+    recency_stmt = f"Hiring activity is fresh, with {pct_7d} posted in the last 7 days"
+    if not is_tautological_30d(d.share_last_30_days, d.search_window_days):
+        recency_stmt += f", {pct_30d} within 30 days,"
+    recency_stmt += f" and a median posting age of {age_disp}."
 
     insights: list[InsightDraft] = [
         InsightDraft(
             metric_key="volume",
+            uses_source_totals=bool(d.total_matches_by_query),
             statement=(
                 f"{d.relevant_count} of {d.total_analysed} reviewed postings were relevant; "
-                f"broad market queries returned {matches_line}."
+                f"{matches_prose}."
             ),
         ),
         InsightDraft(
@@ -374,10 +426,7 @@ def _build_fallback_brief_draft(
         ),
         InsightDraft(
             metric_key="recency",
-            statement=(
-                f"Hiring activity is fresh, with {pct_7d} posted in the last 7 days, "
-                f"{pct_30d} within 30 days, and a median posting age of {age_disp}."
-            ),
+            statement=recency_stmt,
         ),
     ]
     if d.top_employers:
@@ -456,7 +505,7 @@ def _build_evidence_appendix(
                     id=posting.id,
                     title=posting.title,
                     company=posting.company,
-                    url=posting.url,
+                    url=sanitize_url(posting.url),
                 )
             )
     return appendix
@@ -493,6 +542,14 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
             degradations.append(
                 f"{stats.failed_batches} analysis batch(es) failed "
                 f"({stats.unanalysed_count} posting(s) unanalysed)."
+            )
+        if (
+            int(state.get("fetch_attempts", 0)) >= settings.max_fetch_attempts
+            and stats.demand.relevant_count < settings.min_relevant_postings
+        ):
+            degradations.append(
+                "Directional only: fewer than 30 prefilter-relevant postings remained after "
+                f"{state.get('fetch_attempts', 0)} broadenings."
             )
 
         draft: BriefDraft | None = None
@@ -593,11 +650,14 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
                     if ins.metric_key == "recency"
                     else stats.demand.relevant_count
                 )
+                conf = stats.confidence_by_metric[ins.metric_key]
+                if insight_rests_on_source_totals(ins, stats) and conf == "High":
+                    conf = "Medium"
                 insights.append(
                     Insight(
                         statement=ins.statement,
                         metric_key=ins.metric_key,
-                        confidence=stats.confidence_by_metric[ins.metric_key],
+                        confidence=conf,
                         postings_behind=stats.postings_behind[ins.metric_key],
                         base_sample_size=base_sample,
                     )

@@ -1,9 +1,11 @@
-"""Insufficient-data terminal node producing an honest MarketBrief without an LLM call."""
+"""Insufficient-data terminal node for unsupported countries, provider outages, and thin data."""
 from __future__ import annotations
 
 from typing import Any
 
+from scout.agent.prompts import SUPPORTED_COUNTRIES
 from scout.agent.state import ScoutState
+from scout.config import COUNTRY_CURRENCY
 from scout.domain.formatting import clean_query_matches
 from scout.domain.schemas import (
     HiringOutlook,
@@ -15,7 +17,7 @@ from scout.render import render_brief_markdown
 
 
 def insufficient(state: ScoutState) -> dict[str, Any]:
-    """Build an honest insufficient_data brief with concrete widening suggestions."""
+    """Build an honest insufficient_data brief covering country, outage, and zero-match cases."""
     req = state.get("request")
     postings = list(state.get("postings", []))
     fetched = int(state.get("raw_fetched_count", len(postings)))
@@ -28,21 +30,51 @@ def insufficient(state: ScoutState) -> dict[str, Any]:
     role = req.role if req else state.get("raw_request", "requested role")
     location = req.location if req else "target location"
     country_code = req.country_code if req else None
+    cc_clean = (country_code or "").strip().lower()
 
-    note = (
-        f"Insufficient data: found {relevant} prefilter-relevant postings "
-        f"({unique} unique, {fetched} fetched) for {role!r} in {location!r} "
-        f"after {attempts} broadening attempt(s). "
-        "Suggestions: widen the job title to a broader standard role, expand from a "
-        "city to a larger metro/state, or confirm the target country."
-    )
-    summary = (
-        f"Only {relevant} prefilter-relevant postings ({unique} unique of {fetched} "
-        f"fetched) were found for {role} in {location} after {attempts} broadening "
-        "attempts, which is below the minimum threshold (5) needed for a reliable brief. "
-        "Try broadening the role title, expanding the geographic radius to a major metro "
-        "or region, or checking another country market."
-    )
+    if cc_clean and cc_clean not in COUNTRY_CURRENCY:
+        note = (
+            f"Unsupported country '{cc_clean}': Adzuna only covers {SUPPORTED_COUNTRIES}."
+        )
+        summary = (
+            f"Country code '{cc_clean}' for {location} is not supported by the Adzuna Jobs API. "
+            f"Supported Adzuna country codes are: {SUPPORTED_COUNTRIES}."
+        )
+        outlook_reason = (
+            f"Target country '{cc_clean}' is outside Adzuna's supported markets "
+            f"({SUPPORTED_COUNTRIES})."
+        )
+    elif unique == 0 and errors:
+        note = (
+            f"Data source unavailable: all {len(errors)} job-search call(s) failed "
+            f"({'; '.join(errors[:2])})."
+        )
+        summary = (
+            f"Data source unavailable: all job-search API calls failed for {role} in {location}, "
+            "so no job postings could be retrieved. Try again later or verify network and API "
+            "quotas."
+        )
+        outlook_reason = (
+            f"Data source unavailable across {len(errors)} failed API call(s); 0 postings fetched."
+        )
+    else:
+        note = (
+            f"Insufficient data: no sufficient results found ({relevant} prefilter-relevant "
+            f"postings, {unique} unique, {fetched} fetched) for {role!r} in {location!r} after "
+            f"{attempts} broadening attempt(s)."
+        )
+        summary = (
+            f"No sufficient results found: only {relevant} prefilter-relevant postings ({unique} "
+            f"unique of {fetched} fetched) matched {role} in {location} after {attempts} "
+            "broadening attempts, below the minimum threshold (5) needed for a reliable brief. "
+            "Try broadening the role title, expanding the geographic radius to a major metro "
+            "or region, or checking another supported country."
+        )
+        outlook_reason = (
+            f"Only {relevant} matching postings remained after {attempts} broadening attempts "
+            "(below minimum threshold 5)."
+        )
+
     run_notes_list = [*list(state.get("run_notes", [])), note]
 
     brief = MarketBrief(
@@ -59,10 +91,7 @@ def insufficient(state: ScoutState) -> dict[str, Any]:
         ),
         hiring_outlook=HiringOutlook(
             rating="Hard to fill",
-            reason=(
-                f"Only {relevant} matching postings remained after {attempts} broadening "
-                "attempts, preventing reliable market estimation."
-            ),
+            reason=outlook_reason,
         ),
         stats=None,
         run_notes=RunNotes(

@@ -6,6 +6,8 @@ from scout.domain.formatting import (
     format_percent,
     format_query_matches_line,
     format_salary_band,
+    is_tautological_30d,
+    sanitize_url,
 )
 from scout.domain.schemas import MarketBrief
 
@@ -79,11 +81,12 @@ def render_brief_markdown(brief: MarketBrief) -> str:
         denom = d.relevant_count
         lines.extend(["## Market Metrics", ""])
         age_disp = format_days(d.median_age_days) if d.median_age_days is not None else "unknown"
+        recency_parts = [f"posted in last 7d: {format_percent(d.share_last_7_days)}"]
+        if not is_tautological_30d(d.share_last_30_days, d.search_window_days):
+            recency_parts.append(f"last 30d: {format_percent(d.share_last_30_days)}")
         lines.append(
             f"- **Demand & Recency:** {d.relevant_count} relevant of {d.total_analysed} "
-            f"analysed; median age {age_disp}; posted in last 7d: "
-            f"{format_percent(d.share_last_7_days)}, last 30d: "
-            f"{format_percent(d.share_last_30_days)}"
+            f"analysed; median age {age_disp}; {', '.join(recency_parts)}"
         )
         if d.total_matches_by_query:
             matches_line = format_query_matches_line(
@@ -192,6 +195,8 @@ def render_brief_markdown(brief: MarketBrief) -> str:
         )
         lines.append("")
 
+    lines.extend(["---", "", "Job data from [Adzuna](https://www.adzuna.com)", ""])
+
     return "\n".join(lines)
 
 
@@ -221,7 +226,7 @@ def render_evidence_markdown(brief: MarketBrief) -> str:
         for item in brief.evidence_appendix:
             safe_title = item.title.replace("|", "/")
             safe_company = (item.company or "Unknown").replace("|", "/")
-            safe_url = item.url or "n/a"
+            safe_url = sanitize_url(item.url) or "n/a"
             lines.append(f"| {item.id} | {safe_title} | {safe_company} | {safe_url} |")
         lines.append("")
     else:

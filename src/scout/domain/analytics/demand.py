@@ -54,6 +54,7 @@ def compute_demand_stats(
     total_matches_label: str = (
         "keyword matches in the last 30 days, upper bound, do not add them together"
     ),
+    search_window_days: int = 30,
     now: datetime | None = None,
     evidence_cap: int = 50,
 ) -> tuple[DemandStats, dict[str, list[str]]]:
@@ -120,6 +121,7 @@ def compute_demand_stats(
         relevant_count=len(relevant_postings),
         total_analysed=total_analysed,
         distinct_employers=len(employer_counts),
+        search_window_days=search_window_days,
         median_age_days=median_age,
         share_last_7_days=share_7,
         share_last_30_days=share_30,

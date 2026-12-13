@@ -2,9 +2,23 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit, urlunsplit
 
 if TYPE_CHECKING:
     from scout.domain.schemas import MarketStats
+
+
+def sanitize_url(url: str | None) -> str | None:
+    """Strip query strings and fragments (e.g. utm_source app IDs) from URLs."""
+    if not url or not isinstance(url, str):
+        return None
+    stripped = url.strip()
+    if not stripped:
+        return None
+    parts = urlsplit(stripped)
+    if not parts.scheme or not parts.netloc:
+        return stripped.split("?", 1)[0].split("#", 1)[0] or None
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
 
 
 def round_salary(value: float) -> int:
@@ -82,6 +96,13 @@ def format_query_matches_line(
     return f"{pairs} ({label})"
 
 
+def is_tautological_30d(share_last_30_days: float, search_window_days: int | None) -> bool:
+    """True when the 30-day recency share is identically 100% due to a <=30d filter."""
+    if search_window_days is None:
+        return False
+    return search_window_days <= 30 and round(share_last_30_days * 100) == 100
+
+
 def build_llm_stats_payload(
     stats: MarketStats,
     *,
@@ -94,9 +115,14 @@ def build_llm_stats_payload(
     s = stats.salary
     n_relevant = d.relevant_count
     cleaned_matches = clean_query_matches(d.total_matches_by_query)
-    matches_display = format_query_matches_line(
-        cleaned_matches, label=d.total_matches_label
-    )
+    query_match_items = [
+        {
+            "query": query,
+            "count": count,
+            "display": f"{count:,} keyword matches for '{query}' (source-reported upper bound)",
+        }
+        for query, count in cleaned_matches.items()
+    ]
 
     top_employers_payload = [
         {
@@ -154,10 +180,15 @@ def build_llm_stats_payload(
         "median_age_display": (
             format_days(d.median_age_days) if d.median_age_days is not None else "unknown"
         ),
+        "search_window_days": d.search_window_days,
         "recency_7d": {"display": format_percent(d.share_last_7_days)},
-        "recency_30d": {"display": format_percent(d.share_last_30_days)},
+        **(
+            {}
+            if is_tautological_30d(d.share_last_30_days, d.search_window_days)
+            else {"recency_30d": {"display": format_percent(d.share_last_30_days)}}
+        ),
         "query_matches": cleaned_matches,
-        "query_matches_display": matches_display,
+        "query_match_summaries": query_match_items,
     }
     if fetched_count is not None:
         demand_payload["postings_fetched"] = fetched_count

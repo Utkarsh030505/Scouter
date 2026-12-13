@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
+from scout.domain.formatting import sanitize_url
 from scout.infra.jobs.base import ProviderError, ProviderRateLimited, SearchResult
 from scout.infra.jobs.cache import AdzunaCallBudget, AdzunaDiskCache
 
@@ -107,7 +108,7 @@ def map_adzuna_response(
                 company=company,
                 location=location,
                 created=_parse_datetime(row.get("created")),
-                url=str(row["redirect_url"]) if row.get("redirect_url") else None,
+                url=sanitize_url(str(row["redirect_url"])) if row.get("redirect_url") else None,
                 salary_min=_parse_salary(row.get("salary_min")),
                 salary_max=_parse_salary(row.get("salary_max")),
                 salary_is_predicted=str(row.get("salary_is_predicted", "0")) == "1",

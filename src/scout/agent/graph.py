@@ -108,6 +108,7 @@ def build_graph(
         {
             "clarify": "clarify",
             "plan_search": "plan_search",
+            "insufficient": "insufficient",
         },
     )
     builder.add_edge("clarify", "intake")

@@ -6,12 +6,19 @@ from typing import Literal
 from langgraph.types import Send
 
 from scout.agent.state import ScoutState
+from scout.config import COUNTRY_CURRENCY
 
 
 def route_after_intake(
     state: ScoutState, *, max_clarify_rounds: int = 2
-) -> Literal["clarify", "plan_search"]:
-    """Decide whether to pause for clarification or proceed to search planning."""
+) -> Literal["clarify", "plan_search", "insufficient"]:
+    """Decide whether to clarify, stop for an unsupported country, or plan search."""
+    request = state.get("request")
+    if request is not None and request.country_code:
+        cc = request.country_code.strip().lower()
+        if cc not in COUNTRY_CURRENCY:
+            return "insufficient"
+
     needs = bool(state.get("needs_clarification"))
     rounds = int(state.get("clarify_rounds", 0))
     has_questions = bool(state.get("questions"))

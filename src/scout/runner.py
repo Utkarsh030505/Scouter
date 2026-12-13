@@ -10,6 +10,7 @@ from typing import Any
 
 from langgraph.types import Command
 
+from scout.domain.formatting import sanitize_url
 from scout.domain.schemas import MarketBrief, QAPair
 from scout.render import render_evidence_markdown
 
@@ -172,11 +173,16 @@ def write_brief_outputs(state: dict[str, Any], out_dir: Path | None = None) -> P
 
     brief = state.get("brief")
     if isinstance(brief, MarketBrief):
+        sanitized_appendix = [
+            item.model_copy(update={"url": sanitize_url(item.url)})
+            for item in brief.evidence_appendix
+        ]
+        safe_brief = brief.model_copy(update={"evidence_appendix": sanitized_appendix})
         (target_dir / "brief.json").write_text(
-            brief.model_dump_json(indent=2), encoding="utf-8"
+            safe_brief.model_dump_json(indent=2), encoding="utf-8"
         )
         (target_dir / "evidence.md").write_text(
-            render_evidence_markdown(brief), encoding="utf-8"
+            render_evidence_markdown(safe_brief), encoding="utf-8"
         )
 
     markdown = state.get("brief_markdown")
