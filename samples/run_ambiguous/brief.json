@@ -1,0 +1,1073 @@
+{
+  "role": "Software Engineer",
+  "location": "Austin, Texas",
+  "country_code": "us",
+  "status": "ok",
+  "summary": "In a sample of 93 postings from the last 30 days, 92 were true Software Engineer roles, alongside 1,040 keyword matches for 'Software Engineer' and 940 for 'Software Developer' as source-reported upper bounds. Pay disclosure covers 16 percent of the sample with a median salary of USD 169,000 per year. Concrete lead skills include Java, Python, C/C++, and Linux.",
+  "insights": [
+    {
+      "statement": "The search returned 1,040 keyword matches for 'Software Engineer' and 940 for 'Software Developer' as source-reported upper bounds.",
+      "metric_key": "volume",
+      "confidence": "Medium",
+      "postings_behind": 92,
+      "base_sample_size": 92,
+      "skills_named": []
+    },
+    {
+      "statement": "Pay disclosure is present in 16 percent of postings, showing a median salary of USD 169,000 per year.",
+      "metric_key": "pay_disclosure",
+      "confidence": "High",
+      "postings_behind": 92,
+      "base_sample_size": 92,
+      "skills_named": []
+    },
+    {
+      "statement": "Hiring is distributed across 46 distinct employers, with Oracle leading the market by taking 17 percent of relevant postings.",
+      "metric_key": "employers",
+      "confidence": "High",
+      "postings_behind": 92,
+      "base_sample_size": 92,
+      "skills_named": []
+    },
+    {
+      "statement": "The salary range spans from P25 USD 150,000 to P75 USD 188,000 based on disclosed listings.",
+      "metric_key": "salary_range",
+      "confidence": "Medium",
+      "postings_behind": 15,
+      "base_sample_size": 92,
+      "skills_named": []
+    },
+    {
+      "statement": "Recency is strong, with 51 percent of listings posted within the last 7 days and a median age of 6 days.",
+      "metric_key": "recency",
+      "confidence": "High",
+      "postings_behind": 50,
+      "base_sample_size": 50,
+      "skills_named": []
+    },
+    {
+      "statement": "Top repeated skills include Java with 5 of 92 postings and Python with 5 of 92 postings, noting snippet-only extraction.",
+      "metric_key": "skills_top",
+      "confidence": "Low",
+      "postings_behind": 4,
+      "base_sample_size": 92,
+      "skills_named": [
+        "Java",
+        "Python",
+        "C/C++",
+        "Linux"
+      ]
+    }
+  ],
+  "recommendations": {
+    "suggested_title": "Software Engineer",
+    "salary_band": {
+      "currency": "USD",
+      "period": "annual",
+      "p25": 150000,
+      "median": 169000,
+      "p75": 188000
+    },
+    "lead_skills": [
+      "Java",
+      "Python",
+      "C/C++",
+      "Linux"
+    ],
+    "lead_skills_note": null
+  },
+  "hiring_outlook": {
+    "rating": "Competitive",
+    "reason": "Active multi-employer hiring across 46 distinct employers and strong recency with 51 percent of listings posted within the last 7 days."
+  },
+  "stats": {
+    "demand": {
+      "relevant_count": 92,
+      "total_analysed": 93,
+      "distinct_employers": 46,
+      "search_window_days": 30,
+      "median_age_days": 6.0,
+      "share_last_7_days": 0.5109,
+      "share_last_30_days": 1.0,
+      "top_employers": [
+        {
+          "name": "Oracle",
+          "count": 16
+        },
+        {
+          "name": "Elastic",
+          "count": 12
+        },
+        {
+          "name": "Amazon",
+          "count": 6
+        },
+        {
+          "name": "Charles Schwab",
+          "count": 4
+        },
+        {
+          "name": "IBM",
+          "count": 3
+        },
+        {
+          "name": "Procore",
+          "count": 3
+        },
+        {
+          "name": "Apex Systems",
+          "count": 2
+        },
+        {
+          "name": "Craftbridge Digital",
+          "count": 2
+        },
+        {
+          "name": "dbt Labs",
+          "count": 2
+        },
+        {
+          "name": "Emerson",
+          "count": 2
+        }
+      ],
+      "top_titles": [
+        {
+          "title": "Software Engineer",
+          "count": 12
+        },
+        {
+          "title": "Software Developer 2",
+          "count": 4
+        },
+        {
+          "title": "Senior Software Developer",
+          "count": 3
+        },
+        {
+          "title": "Software Developer",
+          "count": 3
+        },
+        {
+          "title": "Software Developer 3",
+          "count": 3
+        }
+      ],
+      "total_matches_by_query": {
+        "Software Engineer": 1040,
+        "Software Developer": 940
+      },
+      "total_matches_label": "keyword matches in the last 30 days, upper bound, do not add them together"
+    },
+    "salary": {
+      "currency": "USD",
+      "period": "annual",
+      "n_disclosed": 15,
+      "disclosure_share": 0.163,
+      "median": 169050.0,
+      "p25": 150000.0,
+      "p75": 188000.0,
+      "predicted_excluded": 76,
+      "outliers_dropped": 1,
+      "floor_dropped": 0,
+      "tukey_dropped": 1,
+      "insufficient_pay_data": false
+    },
+    "top_skills": [
+      {
+        "skill": "Java",
+        "n_postings": 5,
+        "share": 0.0543
+      },
+      {
+        "skill": "Python",
+        "n_postings": 5,
+        "share": 0.0543
+      },
+      {
+        "skill": "C/C++",
+        "n_postings": 4,
+        "share": 0.0435
+      },
+      {
+        "skill": "Linux",
+        "n_postings": 4,
+        "share": 0.0435
+      },
+      {
+        "skill": "C++",
+        "n_postings": 2,
+        "share": 0.0217
+      },
+      {
+        "skill": "Elasticsearch",
+        "n_postings": 2,
+        "share": 0.0217
+      },
+      {
+        "skill": "GCP",
+        "n_postings": 2,
+        "share": 0.0217
+      },
+      {
+        "skill": "Lucene",
+        "n_postings": 2,
+        "share": 0.0217
+      },
+      {
+        "skill": "React",
+        "n_postings": 2,
+        "share": 0.0217
+      },
+      {
+        "skill": "TypeScript",
+        "n_postings": 2,
+        "share": 0.0217
+      }
+    ],
+    "singleton_skills_count": 15,
+    "confidence_by_metric": {
+      "volume": "High",
+      "recency": "High",
+      "employers": "High",
+      "pay_disclosure": "High",
+      "salary_range": "Medium",
+      "skills_top": "Medium"
+    },
+    "postings_behind": {
+      "volume": 92,
+      "recency": 50,
+      "employers": 92,
+      "pay_disclosure": 92,
+      "salary_range": 15,
+      "skills_top": 92
+    },
+    "evidence": {
+      "volume": [
+        "6001209512",
+        "6001190820",
+        "6001012042",
+        "6000949844",
+        "6000935031",
+        "6000651408",
+        "6000390937",
+        "6000390895",
+        "5999928581",
+        "5999928568",
+        "5999307225",
+        "5999248328",
+        "5999230667",
+        "5999028462",
+        "5998729150",
+        "5998727977",
+        "5998555187",
+        "5998545109",
+        "5998116810",
+        "5998097841",
+        "5998078449",
+        "5998074900",
+        "5997432173",
+        "5996877486",
+        "5996272974",
+        "5996272946",
+        "5996234281",
+        "5996233668",
+        "5994797181",
+        "5994772344",
+        "5994772126",
+        "5994772061",
+        "5994422570",
+        "5993735106",
+        "5993502952",
+        "5993502929",
+        "5993502930",
+        "5993502878",
+        "5993502921",
+        "5993502915",
+        "5993502432",
+        "5993502454",
+        "5993502328",
+        "5993502319",
+        "5993502239",
+        "5993502250",
+        "5993502129",
+        "5992379691",
+        "5992379177",
+        "5992220861"
+      ],
+      "recency": [
+        "6001209512",
+        "6001190820",
+        "6001012042",
+        "6000949844",
+        "6000935031",
+        "6000651408",
+        "6000390937",
+        "6000390895",
+        "5999928581",
+        "5999928568",
+        "5999307225",
+        "5999248328",
+        "5999230667",
+        "5999028462",
+        "5998729150",
+        "5998727977",
+        "5998555187",
+        "5998545109",
+        "5998116810",
+        "5998097841",
+        "5998078449",
+        "5998074900",
+        "5997432173",
+        "5996877486",
+        "5996272974",
+        "5996272946",
+        "5996234281",
+        "5996233668",
+        "5994797181",
+        "5994772344",
+        "5994772126",
+        "5994772061",
+        "5994422570",
+        "5993735106",
+        "5993502952",
+        "5993502929",
+        "5993502930",
+        "5993502878",
+        "5993502921",
+        "5993502915",
+        "5993502432",
+        "5993502454",
+        "5993502328",
+        "5993502319",
+        "5993502239",
+        "5993502250",
+        "5993502129",
+        "5992379691",
+        "5992379177",
+        "5992220861"
+      ],
+      "employers": [
+        "6001209512",
+        "6001190820",
+        "6001012042",
+        "6000949844",
+        "6000935031",
+        "6000651408",
+        "6000390937",
+        "6000390895",
+        "5999928581",
+        "5999928568",
+        "5999307225",
+        "5999248328",
+        "5999230667",
+        "5999028462",
+        "5998729150",
+        "5998727977",
+        "5998555187",
+        "5998545109",
+        "5998116810",
+        "5998097841",
+        "5998078449",
+        "5998074900",
+        "5997432173",
+        "5996877486",
+        "5996272974",
+        "5996272946",
+        "5996234281",
+        "5996233668",
+        "5994797181",
+        "5994772344",
+        "5994772126",
+        "5994772061",
+        "5994422570",
+        "5993735106",
+        "5993502952",
+        "5993502929",
+        "5993502930",
+        "5993502878",
+        "5993502921",
+        "5993502915",
+        "5993502432",
+        "5993502454",
+        "5993502328",
+        "5993502319",
+        "5993502239",
+        "5993502250",
+        "5993502129",
+        "5992379691",
+        "5992379177",
+        "5992220861"
+      ],
+      "pay_disclosure": [
+        "6001190820",
+        "6001012042",
+        "6000935031",
+        "6000651408",
+        "5997432173",
+        "5996272974",
+        "5996272946",
+        "5994422570",
+        "5992220861",
+        "5992068209",
+        "5975947797",
+        "5973565856",
+        "5971557628",
+        "5971432942",
+        "5968756436"
+      ],
+      "salary_range": [
+        "6001190820",
+        "6001012042",
+        "6000935031",
+        "6000651408",
+        "5997432173",
+        "5996272974",
+        "5996272946",
+        "5994422570",
+        "5992220861",
+        "5992068209",
+        "5975947797",
+        "5973565856",
+        "5971557628",
+        "5971432942",
+        "5968756436"
+      ],
+      "skills_top": [
+        "5998545109",
+        "5996234281",
+        "5994422570",
+        "5993735106",
+        "5992379691",
+        "5991300544",
+        "5989978241",
+        "5989975507",
+        "5989972318",
+        "5988264055",
+        "5970617214"
+      ]
+    },
+    "unanalysed_count": 0,
+    "failed_batches": 0
+  },
+  "run_notes": {
+    "qa_history": [
+      {
+        "question": "What specific engineering role are you looking for, such as Software Engineer, Mechanical Engineer, or DevOps Engineer?",
+        "answer": "Software Engineer"
+      },
+      {
+        "question": "Which city or metro area in Texas would you prefer, such as Austin, Dallas, or Houston?",
+        "answer": "Austin, Texas"
+      }
+    ],
+    "postings_fetched": 100,
+    "postings_unique": 93,
+    "postings_analysed": 93,
+    "postings_relevant": 92,
+    "unanalysed_count": 0,
+    "failed_batches": 0,
+    "fetch_attempts": 0,
+    "total_matches_by_query": {
+      "Software Engineer": 1040,
+      "Software Developer": 940
+    },
+    "total_matches_label": "keyword matches in the last 30 days, upper bound, do not add them together",
+    "predicted_salaries_excluded": 76,
+    "outliers_dropped": 1,
+    "assumptions": [
+      "Assumed Software Engineer role from clarification",
+      "Assumed Austin, Texas as the specific metro area"
+    ],
+    "degradations": [],
+    "fetch_errors": [],
+    "notes": [
+      "Search plan: variants=['Software Engineer', 'Software Developer', 'Full Stack Engineer', 'Backend Engineer'], where='Austin, TX', max_days_old=30, target=150",
+      "Postings analysed: 92 relevant of 93 batched (93 unique fetched; unanalysed=0).",
+      "Predicted salaries excluded from pay statistics: 76.",
+      "Salary outliers dropped: 1 (below_floor=0, tukey_3x_iqr=1).",
+      "Adzuna total match counts are source-reported keyword totals and cannot be traced to individual postings."
+    ],
+    "outlook_caveat": "Outlook is based on demand-side signals only (no candidate supply data).",
+    "snippet_caveat": "Skills were extracted from truncated ~500-character posting snippets (lower bound)."
+  },
+  "evidence": {
+    "volume": [
+      "6001209512",
+      "6001190820",
+      "6001012042",
+      "6000949844",
+      "6000935031",
+      "6000651408",
+      "6000390937",
+      "6000390895",
+      "5999928581",
+      "5999928568",
+      "5999307225",
+      "5999248328",
+      "5999230667",
+      "5999028462",
+      "5998729150",
+      "5998727977",
+      "5998555187",
+      "5998545109",
+      "5998116810",
+      "5998097841",
+      "5998078449",
+      "5998074900",
+      "5997432173",
+      "5996877486",
+      "5996272974",
+      "5996272946",
+      "5996234281",
+      "5996233668",
+      "5994797181",
+      "5994772344",
+      "5994772126",
+      "5994772061",
+      "5994422570",
+      "5993735106",
+      "5993502952",
+      "5993502929",
+      "5993502930",
+      "5993502878",
+      "5993502921",
+      "5993502915",
+      "5993502432",
+      "5993502454",
+      "5993502328",
+      "5993502319",
+      "5993502239",
+      "5993502250",
+      "5993502129",
+      "5992379691",
+      "5992379177",
+      "5992220861"
+    ],
+    "recency": [
+      "6001209512",
+      "6001190820",
+      "6001012042",
+      "6000949844",
+      "6000935031",
+      "6000651408",
+      "6000390937",
+      "6000390895",
+      "5999928581",
+      "5999928568",
+      "5999307225",
+      "5999248328",
+      "5999230667",
+      "5999028462",
+      "5998729150",
+      "5998727977",
+      "5998555187",
+      "5998545109",
+      "5998116810",
+      "5998097841",
+      "5998078449",
+      "5998074900",
+      "5997432173",
+      "5996877486",
+      "5996272974",
+      "5996272946",
+      "5996234281",
+      "5996233668",
+      "5994797181",
+      "5994772344",
+      "5994772126",
+      "5994772061",
+      "5994422570",
+      "5993735106",
+      "5993502952",
+      "5993502929",
+      "5993502930",
+      "5993502878",
+      "5993502921",
+      "5993502915",
+      "5993502432",
+      "5993502454",
+      "5993502328",
+      "5993502319",
+      "5993502239",
+      "5993502250",
+      "5993502129",
+      "5992379691",
+      "5992379177",
+      "5992220861"
+    ],
+    "employers": [
+      "6001209512",
+      "6001190820",
+      "6001012042",
+      "6000949844",
+      "6000935031",
+      "6000651408",
+      "6000390937",
+      "6000390895",
+      "5999928581",
+      "5999928568",
+      "5999307225",
+      "5999248328",
+      "5999230667",
+      "5999028462",
+      "5998729150",
+      "5998727977",
+      "5998555187",
+      "5998545109",
+      "5998116810",
+      "5998097841",
+      "5998078449",
+      "5998074900",
+      "5997432173",
+      "5996877486",
+      "5996272974",
+      "5996272946",
+      "5996234281",
+      "5996233668",
+      "5994797181",
+      "5994772344",
+      "5994772126",
+      "5994772061",
+      "5994422570",
+      "5993735106",
+      "5993502952",
+      "5993502929",
+      "5993502930",
+      "5993502878",
+      "5993502921",
+      "5993502915",
+      "5993502432",
+      "5993502454",
+      "5993502328",
+      "5993502319",
+      "5993502239",
+      "5993502250",
+      "5993502129",
+      "5992379691",
+      "5992379177",
+      "5992220861"
+    ],
+    "pay_disclosure": [
+      "6001190820",
+      "6001012042",
+      "6000935031",
+      "6000651408",
+      "5997432173",
+      "5996272974",
+      "5996272946",
+      "5994422570",
+      "5992220861",
+      "5992068209",
+      "5975947797",
+      "5973565856",
+      "5971557628",
+      "5971432942",
+      "5968756436"
+    ],
+    "salary_range": [
+      "6001190820",
+      "6001012042",
+      "6000935031",
+      "6000651408",
+      "5997432173",
+      "5996272974",
+      "5996272946",
+      "5994422570",
+      "5992220861",
+      "5992068209",
+      "5975947797",
+      "5973565856",
+      "5971557628",
+      "5971432942",
+      "5968756436"
+    ],
+    "skills_top": [
+      "5998545109",
+      "5996234281",
+      "5994422570",
+      "5993735106",
+      "5992379691",
+      "5991300544",
+      "5989978241",
+      "5989975507",
+      "5989972318",
+      "5988264055",
+      "5970617214"
+    ]
+  },
+  "evidence_appendix": [
+    {
+      "id": "6001209512",
+      "title": "Senior Audio Software Development Engineer",
+      "company": "HP",
+      "url": "https://www.adzuna.com/details/6001209512"
+    },
+    {
+      "id": "6001190820",
+      "title": "Software Development Engineer, Workshop Studio",
+      "company": "Workshop Studio",
+      "url": "https://www.adzuna.com/land/ad/6001190820"
+    },
+    {
+      "id": "6001012042",
+      "title": "Software Developer 3",
+      "company": "Oracle",
+      "url": "https://www.adzuna.com/details/6001012042"
+    },
+    {
+      "id": "6000949844",
+      "title": "Software Developer 2",
+      "company": "Oracle",
+      "url": "https://www.adzuna.com/details/6000949844"
+    },
+    {
+      "id": "6000935031",
+      "title": "Sr. Software Development Engineer, Agentic AI",
+      "company": "Amazon",
+      "url": "https://www.adzuna.com/land/ad/6000935031"
+    },
+    {
+      "id": "6000651408",
+      "title": "Software Development Engineer, Audio Advertising",
+      "company": "Amazon",
+      "url": "https://www.adzuna.com/land/ad/6000651408"
+    },
+    {
+      "id": "6000390937",
+      "title": "Software Developer 2",
+      "company": "Oracle Corporation",
+      "url": "https://www.adzuna.com/land/ad/6000390937"
+    },
+    {
+      "id": "6000390895",
+      "title": "Software Developer 3",
+      "company": "Oracle Corporation",
+      "url": "https://www.adzuna.com/land/ad/6000390895"
+    },
+    {
+      "id": "5999928581",
+      "title": "Software Developer 3",
+      "company": "Oracle",
+      "url": "https://www.adzuna.com/details/5999928581"
+    },
+    {
+      "id": "5999928568",
+      "title": "Software Developer 2",
+      "company": "Oracle",
+      "url": "https://www.adzuna.com/details/5999928568"
+    },
+    {
+      "id": "5999307225",
+      "title": "Software Engineer",
+      "company": "Emerson",
+      "url": "https://www.adzuna.com/details/5999307225"
+    },
+    {
+      "id": "5999248328",
+      "title": "Software Development Engineer- Product Reliability Engineering",
+      "company": "Visa",
+      "url": "https://www.adzuna.com/details/5999248328"
+    },
+    {
+      "id": "5999230667",
+      "title": "AI Coding Tools Expert Contributor - Software Developers & Engineers (Remote, Freelance)",
+      "company": "NewtonX",
+      "url": "https://www.adzuna.com/land/ad/5999230667"
+    },
+    {
+      "id": "5999028462",
+      "title": "Remote Software Developer ($200/hr)",
+      "company": "Turing",
+      "url": "https://www.adzuna.com/details/5999028462"
+    },
+    {
+      "id": "5998729150",
+      "title": "Senior VoIP Software Developer / Real-Time Communications Engineer",
+      "company": "Systems Integration Solutions, Inc.",
+      "url": "https://www.adzuna.com/land/ad/5998729150"
+    },
+    {
+      "id": "5998727977",
+      "title": "Senior Software Developer",
+      "company": "Oracle Corporation",
+      "url": "https://www.adzuna.com/land/ad/5998727977"
+    },
+    {
+      "id": "5998555187",
+      "title": "Senior Integration Software Engineer",
+      "company": "Apex Systems",
+      "url": "https://www.adzuna.com/land/ad/5998555187"
+    },
+    {
+      "id": "5998545109",
+      "title": "Senior Software Engineer - Java, Google Cloud Platform",
+      "company": "Apex Systems",
+      "url": "https://www.adzuna.com/land/ad/5998545109"
+    },
+    {
+      "id": "5998116810",
+      "title": "Senior Software Developer",
+      "company": "Oracle",
+      "url": "https://www.adzuna.com/details/5998116810"
+    },
+    {
+      "id": "5998097841",
+      "title": "Software Engineer",
+      "company": "Emerson",
+      "url": "https://www.adzuna.com/details/5998097841"
+    },
+    {
+      "id": "5998078449",
+      "title": "Staff Software Development Engineer",
+      "company": "CVS Health",
+      "url": "https://www.adzuna.com/details/5998078449"
+    },
+    {
+      "id": "5998074900",
+      "title": "Senior Manager, Software Development & Engineering",
+      "company": "Charles Schwab",
+      "url": "https://www.adzuna.com/details/5998074900"
+    },
+    {
+      "id": "5997432173",
+      "title": "Senior Software Developer",
+      "company": "Oracle",
+      "url": "https://www.adzuna.com/details/5997432173"
+    },
+    {
+      "id": "5996877486",
+      "title": "Software Developer 2",
+      "company": "My3Tech",
+      "url": "https://www.adzuna.com/details/5996877486"
+    },
+    {
+      "id": "5996272974",
+      "title": "Confluent - Staff Software Engineer - Infrastructure",
+      "company": "IBM",
+      "url": "https://www.adzuna.com/land/ad/5996272974"
+    },
+    {
+      "id": "5996272946",
+      "title": "Confluent Senior Software Engineer II, Secure Compute",
+      "company": "IBM",
+      "url": "https://www.adzuna.com/land/ad/5996272946"
+    },
+    {
+      "id": "5996234281",
+      "title": "Java Software Engineer",
+      "company": "Charles Schwab",
+      "url": "https://www.adzuna.com/land/ad/5996234281"
+    },
+    {
+      "id": "5996233668",
+      "title": "Staff Software Engineer",
+      "company": "dbt Labs",
+      "url": "https://www.adzuna.com/land/ad/5996233668"
+    },
+    {
+      "id": "5994797181",
+      "title": "Senior Software Developer - Healthcare Education Platform",
+      "company": "Oracle",
+      "url": "https://www.adzuna.com/details/5994797181"
+    },
+    {
+      "id": "5994772344",
+      "title": "Architect Software Engineer",
+      "company": "Housecall Pro",
+      "url": "https://www.adzuna.com/land/ad/5994772344"
+    },
+    {
+      "id": "5994772126",
+      "title": "Senior Staff Software Engineer",
+      "company": "Housecall Pro",
+      "url": "https://www.adzuna.com/land/ad/5994772126"
+    },
+    {
+      "id": "5994772061",
+      "title": "Senior Manager, Software Development & Engineering Lead (PL)",
+      "company": "Charles Schwab",
+      "url": "https://www.adzuna.com/land/ad/5994772061"
+    },
+    {
+      "id": "5994422570",
+      "title": "Principal Software Engineer",
+      "company": "Jobot",
+      "url": "https://www.adzuna.com/land/ad/5994422570"
+    },
+    {
+      "id": "5993735106",
+      "title": "Wireless Software Engineer",
+      "company": "SIGNin Solutions Inc.",
+      "url": "https://www.adzuna.com/land/ad/5993735106"
+    },
+    {
+      "id": "5993502952",
+      "title": "Senior Software Engineer - Performance Tuning",
+      "company": "Elastic",
+      "url": "https://www.adzuna.com/land/ad/5993502952"
+    },
+    {
+      "id": "5993502929",
+      "title": "Principal Software Engineer - Vector Search",
+      "company": "Elastic",
+      "url": "https://www.adzuna.com/land/ad/5993502929"
+    },
+    {
+      "id": "5993502930",
+      "title": "Principal Software Engineer - Performance Tuning",
+      "company": "Elastic",
+      "url": "https://www.adzuna.com/land/ad/5993502930"
+    },
+    {
+      "id": "5993502878",
+      "title": "Senior Software Engineer - Vector Search",
+      "company": "Elastic",
+      "url": "https://www.adzuna.com/land/ad/5993502878"
+    },
+    {
+      "id": "5993502921",
+      "title": "Principal Software Engineer I - Platform Billing Core",
+      "company": "Elastic",
+      "url": "https://www.adzuna.com/land/ad/5993502921"
+    },
+    {
+      "id": "5993502915",
+      "title": "Senior Software Engineer - Storage Engine, Database Internals",
+      "company": "Elastic",
+      "url": "https://www.adzuna.com/land/ad/5993502915"
+    },
+    {
+      "id": "5993502432",
+      "title": "Principal Software Engineer - Search Infra",
+      "company": "Elastic",
+      "url": "https://www.adzuna.com/land/ad/5993502432"
+    },
+    {
+      "id": "5993502454",
+      "title": "Senior Software Engineer - Query Engine, Database Internals",
+      "company": "Elastic",
+      "url": "https://www.adzuna.com/land/ad/5993502454"
+    },
+    {
+      "id": "5993502328",
+      "title": "Senior Software Engineer - IAM - Control Plane - Platform",
+      "company": "Elastic",
+      "url": "https://www.adzuna.com/land/ad/5993502328"
+    },
+    {
+      "id": "5993502319",
+      "title": "Principal Software Engineer I - CI/CD - Platform Engineering Productivity",
+      "company": "Elastic",
+      "url": "https://www.adzuna.com/land/ad/5993502319"
+    },
+    {
+      "id": "5993502239",
+      "title": "Senior Software Engineer II, Cloud Security",
+      "company": "Qualia",
+      "url": "https://www.adzuna.com/land/ad/5993502239"
+    },
+    {
+      "id": "5993502250",
+      "title": "Senior Software Engineer - Serverless - Platform Control Plane",
+      "company": "Elastic",
+      "url": "https://www.adzuna.com/land/ad/5993502250"
+    },
+    {
+      "id": "5993502129",
+      "title": "Principal Software Engineer - Storage Engine",
+      "company": "Elastic",
+      "url": "https://www.adzuna.com/land/ad/5993502129"
+    },
+    {
+      "id": "5992379691",
+      "title": "Software Engineer",
+      "company": "Wert Group",
+      "url": "https://www.adzuna.com/details/5992379691"
+    },
+    {
+      "id": "5992379177",
+      "title": "Software Engineer",
+      "company": "Craftbridge Digital",
+      "url": "https://www.adzuna.com/details/5992379177"
+    },
+    {
+      "id": "5992220861",
+      "title": "Software Development Engineer II, System Health",
+      "company": "Amazon",
+      "url": "https://www.adzuna.com/land/ad/5992220861"
+    },
+    {
+      "id": "5992068209",
+      "title": "Software Development Engineer, Flex Offer Journey",
+      "company": "Amazon Flex",
+      "url": "https://www.adzuna.com/land/ad/5992068209"
+    },
+    {
+      "id": "5975947797",
+      "title": "Software Engineer",
+      "company": "Jobot",
+      "url": "https://www.adzuna.com/land/ad/5975947797"
+    },
+    {
+      "id": "5973565856",
+      "title": "Software Development Engineer - Silicon Development Infrastructure",
+      "company": "Amazon",
+      "url": "https://www.adzuna.com/land/ad/5973565856"
+    },
+    {
+      "id": "5971557628",
+      "title": "Software Development Engineer, Workshop Studio",
+      "company": "Amazon",
+      "url": "https://www.adzuna.com/land/ad/5971557628"
+    },
+    {
+      "id": "5971432942",
+      "title": "Software Development Engineer, ROBOTICS - 2027",
+      "company": "Amazon",
+      "url": "https://www.adzuna.com/land/ad/5971432942"
+    },
+    {
+      "id": "5968756436",
+      "title": "Software Engineer",
+      "company": "Legible Policy",
+      "url": "https://www.adzuna.com/details/5968756436"
+    },
+    {
+      "id": "5991300544",
+      "title": "Senior Software Engineer – Java & API Security",
+      "company": "Charles Schwab",
+      "url": "https://www.adzuna.com/land/ad/5991300544"
+    },
+    {
+      "id": "5989978241",
+      "title": "Wireless Software Engineer",
+      "company": "Rapsys Technologies",
+      "url": "https://www.adzuna.com/land/ad/5989978241"
+    },
+    {
+      "id": "5989975507",
+      "title": "Wireless Software Engineer",
+      "company": "Congensys Corp.",
+      "url": "https://www.adzuna.com/land/ad/5989975507"
+    },
+    {
+      "id": "5989972318",
+      "title": "Full Stack Software Engineer - AI @ Austin, TX",
+      "company": "VBEST Software Inc",
+      "url": "https://www.adzuna.com/land/ad/5989972318"
+    },
+    {
+      "id": "5988264055",
+      "title": "Full Stack Software Developer - Java & .NET",
+      "company": "Cognizant",
+      "url": "https://www.adzuna.com/details/5988264055"
+    },
+    {
+      "id": "5970617214",
+      "title": "Wireless Software Developer",
+      "company": "Cinntra Inc",
+      "url": "https://www.adzuna.com/land/ad/5970617214"
+    }
+  ]
+}

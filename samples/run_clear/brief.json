@@ -1,0 +1,867 @@
+{
+  "role": "Data Analyst",
+  "location": "Bangalore",
+  "country_code": "in",
+  "status": "ok",
+  "summary": "In a sample of 47 relevant postings from the last 30 days, upper bounds reach 213 keyword matches for Data Analyst and 506 for Business Data Analyst. Pay is disclosed in 5 of 47 postings with a median of ₹14.5 lakh per year (INR 1,450,000). There is thin evidence for lead skills such as SQL and Python.",
+  "insights": [
+    {
+      "statement": "The search yields upper bounds of 213 keyword matches for Data Analyst and 506 for Business Data Analyst.",
+      "metric_key": "volume",
+      "confidence": "Medium",
+      "postings_behind": 47,
+      "base_sample_size": 47,
+      "skills_named": []
+    },
+    {
+      "statement": "Pay is disclosed in 5 of 47 postings, representing an 11% transparency rate that highlights the need for clear salary figures in job ads.",
+      "metric_key": "pay_disclosure",
+      "confidence": "High",
+      "postings_behind": 47,
+      "base_sample_size": 47,
+      "skills_named": []
+    },
+    {
+      "statement": "Hiring is spread across 40 distinct employers, led by Eurofins GSC IT DC with 3 of 47, 6%.",
+      "metric_key": "employers",
+      "confidence": "High",
+      "postings_behind": 47,
+      "base_sample_size": 47,
+      "skills_named": []
+    },
+    {
+      "statement": "Postings remain relatively fresh with a median age of 10 days and 96% appearing within the last 30 days.",
+      "metric_key": "recency",
+      "confidence": "High",
+      "postings_behind": 47,
+      "base_sample_size": 47,
+      "skills_named": []
+    },
+    {
+      "statement": "The salary band ranges from a P25 of ₹11 lakh (INR 1,100,000) to a P75 of ₹17.75 lakh (INR 1,775,000).",
+      "metric_key": "salary_range",
+      "confidence": "Low",
+      "postings_behind": 5,
+      "base_sample_size": 47,
+      "skills_named": []
+    },
+    {
+      "statement": "Snippet-only analysis shows thin evidence for top skills, including SQL in 5 of 47 postings and Python in 3 of 47 postings.",
+      "metric_key": "skills_top",
+      "confidence": "Low",
+      "postings_behind": 3,
+      "base_sample_size": 47,
+      "skills_named": [
+        "SQL",
+        "Python"
+      ]
+    }
+  ],
+  "recommendations": {
+    "suggested_title": "Data Analyst",
+    "salary_band": {
+      "currency": "INR",
+      "period": "annual",
+      "p25": 1100000,
+      "median": 1450000,
+      "p75": 1775000
+    },
+    "lead_skills": [
+      "SQL",
+      "Python"
+    ],
+    "lead_skills_note": "Thin evidence: only 2 skill(s) met the minimum 3-posting threshold (not padded)."
+  },
+  "hiring_outlook": {
+    "rating": "Competitive",
+    "reason": "The market features 40 distinct employers and a 26% share of postings active in the last 7 days."
+  },
+  "stats": {
+    "demand": {
+      "relevant_count": 47,
+      "total_analysed": 95,
+      "distinct_employers": 40,
+      "search_window_days": 30,
+      "median_age_days": 10.0,
+      "share_last_7_days": 0.2553,
+      "share_last_30_days": 0.9574,
+      "top_employers": [
+        {
+          "name": "Eurofins GSC IT DC",
+          "count": 3
+        },
+        {
+          "name": "Euromonitor",
+          "count": 2
+        },
+        {
+          "name": "HyrHub",
+          "count": 2
+        },
+        {
+          "name": "India’s first online school",
+          "count": 2
+        },
+        {
+          "name": "Kroger Capability Center",
+          "count": 2
+        },
+        {
+          "name": "Smiths Detection",
+          "count": 2
+        },
+        {
+          "name": "3M",
+          "count": 1
+        },
+        {
+          "name": "7-Eleven Global Solution Center – India",
+          "count": 1
+        },
+        {
+          "name": "Acme Services Private Limited",
+          "count": 1
+        },
+        {
+          "name": "Aditi Tech Consulting Private Limited",
+          "count": 1
+        }
+      ],
+      "top_titles": [
+        {
+          "title": "Data Analyst",
+          "count": 14
+        },
+        {
+          "title": "Senior Data Analyst",
+          "count": 7
+        },
+        {
+          "title": "Business Analyst",
+          "count": 2
+        },
+        {
+          "title": "AI Data Analyst",
+          "count": 1
+        },
+        {
+          "title": "BI Data Analyst - Power Platform",
+          "count": 1
+        }
+      ],
+      "total_matches_by_query": {
+        "Data Analyst": 213,
+        "Business Data Analyst": 506
+      },
+      "total_matches_label": "keyword matches in the last 30 days, upper bound, do not add them together"
+    },
+    "salary": {
+      "currency": "INR",
+      "period": "annual",
+      "n_disclosed": 5,
+      "disclosure_share": 0.1064,
+      "median": 1450000.0,
+      "p25": 1100000.0,
+      "p75": 1775000.0,
+      "predicted_excluded": 0,
+      "outliers_dropped": 0,
+      "floor_dropped": 0,
+      "tukey_dropped": 0,
+      "insufficient_pay_data": false
+    },
+    "top_skills": [
+      {
+        "skill": "SQL",
+        "n_postings": 5,
+        "share": 0.1064
+      },
+      {
+        "skill": "Python",
+        "n_postings": 3,
+        "share": 0.0638
+      },
+      {
+        "skill": "Power BI",
+        "n_postings": 2,
+        "share": 0.0426
+      },
+      {
+        "skill": "Power Query",
+        "n_postings": 2,
+        "share": 0.0426
+      }
+    ],
+    "singleton_skills_count": 9,
+    "confidence_by_metric": {
+      "volume": "High",
+      "recency": "High",
+      "employers": "High",
+      "pay_disclosure": "High",
+      "salary_range": "Low",
+      "skills_top": "Medium"
+    },
+    "postings_behind": {
+      "volume": 47,
+      "recency": 47,
+      "employers": 47,
+      "pay_disclosure": 47,
+      "salary_range": 5,
+      "skills_top": 47
+    },
+    "evidence": {
+      "volume": [
+        "6001461608",
+        "6001429083",
+        "6000805227",
+        "6000804540",
+        "5997996462",
+        "5996767200",
+        "5996252513",
+        "5995666089",
+        "5994548741",
+        "5993596793",
+        "5993508417",
+        "5993356835",
+        "5991319463",
+        "5990723811",
+        "5989783492",
+        "5989225523",
+        "5989213908",
+        "5989213693",
+        "5988869393",
+        "5988869388",
+        "5988259882",
+        "5987462482",
+        "5987239980",
+        "5987233012",
+        "5986479610",
+        "5986177203",
+        "5985833675",
+        "5984919007",
+        "5983734064",
+        "5983333856",
+        "5983333533",
+        "5982300432",
+        "5979238099",
+        "5975254354",
+        "5973111570",
+        "5972595057",
+        "5972408749",
+        "5972370915",
+        "5970562569",
+        "5970531286",
+        "5969568911",
+        "5965395340",
+        "5964782207",
+        "5964774530",
+        "5964494066",
+        "5963463980",
+        "5963084588"
+      ],
+      "recency": [
+        "6001461608",
+        "6001429083",
+        "6000805227",
+        "6000804540",
+        "5997996462",
+        "5996767200",
+        "5996252513",
+        "5995666089",
+        "5994548741",
+        "5993596793",
+        "5993508417",
+        "5993356835",
+        "5991319463",
+        "5990723811",
+        "5989783492",
+        "5989225523",
+        "5989213908",
+        "5989213693",
+        "5988869393",
+        "5988869388",
+        "5988259882",
+        "5987462482",
+        "5987239980",
+        "5987233012",
+        "5986479610",
+        "5986177203",
+        "5985833675",
+        "5984919007",
+        "5983734064",
+        "5983333856",
+        "5983333533",
+        "5982300432",
+        "5979238099",
+        "5975254354",
+        "5973111570",
+        "5972595057",
+        "5972408749",
+        "5972370915",
+        "5970562569",
+        "5970531286",
+        "5969568911",
+        "5965395340",
+        "5964782207",
+        "5964774530",
+        "5964494066",
+        "5963463980",
+        "5963084588"
+      ],
+      "employers": [
+        "6001461608",
+        "6001429083",
+        "6000805227",
+        "6000804540",
+        "5997996462",
+        "5996767200",
+        "5996252513",
+        "5995666089",
+        "5994548741",
+        "5993596793",
+        "5993508417",
+        "5993356835",
+        "5991319463",
+        "5990723811",
+        "5989783492",
+        "5989225523",
+        "5989213908",
+        "5989213693",
+        "5988869393",
+        "5988869388",
+        "5988259882",
+        "5987462482",
+        "5987239980",
+        "5987233012",
+        "5986479610",
+        "5986177203",
+        "5985833675",
+        "5984919007",
+        "5983734064",
+        "5983333856",
+        "5983333533",
+        "5982300432",
+        "5979238099",
+        "5975254354",
+        "5973111570",
+        "5972595057",
+        "5972408749",
+        "5972370915",
+        "5970562569",
+        "5970531286",
+        "5969568911",
+        "5965395340",
+        "5964782207",
+        "5964774530",
+        "5964494066",
+        "5963463980",
+        "5963084588"
+      ],
+      "pay_disclosure": [
+        "5997996462",
+        "5993596793",
+        "5987233012",
+        "5964494066",
+        "5963084588"
+      ],
+      "salary_range": [
+        "5997996462",
+        "5993596793",
+        "5987233012",
+        "5964494066",
+        "5963084588"
+      ],
+      "skills_top": [
+        "6000805227",
+        "5996767200",
+        "5993596793",
+        "5983734064",
+        "5983333856"
+      ]
+    },
+    "unanalysed_count": 0,
+    "failed_batches": 0
+  },
+  "run_notes": {
+    "qa_history": [],
+    "postings_fetched": 100,
+    "postings_unique": 95,
+    "postings_analysed": 95,
+    "postings_relevant": 47,
+    "unanalysed_count": 0,
+    "failed_batches": 0,
+    "fetch_attempts": 0,
+    "total_matches_by_query": {
+      "Data Analyst": 213,
+      "Business Data Analyst": 506
+    },
+    "total_matches_label": "keyword matches in the last 30 days, upper bound, do not add them together",
+    "predicted_salaries_excluded": 0,
+    "outliers_dropped": 0,
+    "assumptions": [],
+    "degradations": [],
+    "fetch_errors": [],
+    "notes": [
+      "Search plan: variants=['Data Analyst', 'Business Data Analyst', 'Data Analytics Specialist'], where='Bangalore', max_days_old=30, target=150",
+      "Postings analysed: 47 relevant of 95 batched (95 unique fetched; unanalysed=0).",
+      "Predicted salaries excluded from pay statistics: 0.",
+      "Salary outliers dropped: 0 (below_floor=0, tukey_3x_iqr=0).",
+      "Adzuna total match counts are source-reported keyword totals and cannot be traced to individual postings."
+    ],
+    "outlook_caveat": "Outlook is based on demand-side signals only (no candidate supply data).",
+    "snippet_caveat": "Skills were extracted from truncated ~500-character posting snippets (lower bound)."
+  },
+  "evidence": {
+    "volume": [
+      "6001461608",
+      "6001429083",
+      "6000805227",
+      "6000804540",
+      "5997996462",
+      "5996767200",
+      "5996252513",
+      "5995666089",
+      "5994548741",
+      "5993596793",
+      "5993508417",
+      "5993356835",
+      "5991319463",
+      "5990723811",
+      "5989783492",
+      "5989225523",
+      "5989213908",
+      "5989213693",
+      "5988869393",
+      "5988869388",
+      "5988259882",
+      "5987462482",
+      "5987239980",
+      "5987233012",
+      "5986479610",
+      "5986177203",
+      "5985833675",
+      "5984919007",
+      "5983734064",
+      "5983333856",
+      "5983333533",
+      "5982300432",
+      "5979238099",
+      "5975254354",
+      "5973111570",
+      "5972595057",
+      "5972408749",
+      "5972370915",
+      "5970562569",
+      "5970531286",
+      "5969568911",
+      "5965395340",
+      "5964782207",
+      "5964774530",
+      "5964494066",
+      "5963463980",
+      "5963084588"
+    ],
+    "recency": [
+      "6001461608",
+      "6001429083",
+      "6000805227",
+      "6000804540",
+      "5997996462",
+      "5996767200",
+      "5996252513",
+      "5995666089",
+      "5994548741",
+      "5993596793",
+      "5993508417",
+      "5993356835",
+      "5991319463",
+      "5990723811",
+      "5989783492",
+      "5989225523",
+      "5989213908",
+      "5989213693",
+      "5988869393",
+      "5988869388",
+      "5988259882",
+      "5987462482",
+      "5987239980",
+      "5987233012",
+      "5986479610",
+      "5986177203",
+      "5985833675",
+      "5984919007",
+      "5983734064",
+      "5983333856",
+      "5983333533",
+      "5982300432",
+      "5979238099",
+      "5975254354",
+      "5973111570",
+      "5972595057",
+      "5972408749",
+      "5972370915",
+      "5970562569",
+      "5970531286",
+      "5969568911",
+      "5965395340",
+      "5964782207",
+      "5964774530",
+      "5964494066",
+      "5963463980",
+      "5963084588"
+    ],
+    "employers": [
+      "6001461608",
+      "6001429083",
+      "6000805227",
+      "6000804540",
+      "5997996462",
+      "5996767200",
+      "5996252513",
+      "5995666089",
+      "5994548741",
+      "5993596793",
+      "5993508417",
+      "5993356835",
+      "5991319463",
+      "5990723811",
+      "5989783492",
+      "5989225523",
+      "5989213908",
+      "5989213693",
+      "5988869393",
+      "5988869388",
+      "5988259882",
+      "5987462482",
+      "5987239980",
+      "5987233012",
+      "5986479610",
+      "5986177203",
+      "5985833675",
+      "5984919007",
+      "5983734064",
+      "5983333856",
+      "5983333533",
+      "5982300432",
+      "5979238099",
+      "5975254354",
+      "5973111570",
+      "5972595057",
+      "5972408749",
+      "5972370915",
+      "5970562569",
+      "5970531286",
+      "5969568911",
+      "5965395340",
+      "5964782207",
+      "5964774530",
+      "5964494066",
+      "5963463980",
+      "5963084588"
+    ],
+    "pay_disclosure": [
+      "5997996462",
+      "5993596793",
+      "5987233012",
+      "5964494066",
+      "5963084588"
+    ],
+    "salary_range": [
+      "5997996462",
+      "5993596793",
+      "5987233012",
+      "5964494066",
+      "5963084588"
+    ],
+    "skills_top": [
+      "6000805227",
+      "5996767200",
+      "5993596793",
+      "5983734064",
+      "5983333856"
+    ]
+  },
+  "evidence_appendix": [
+    {
+      "id": "6001461608",
+      "title": "Data Analyst",
+      "company": "Cisco",
+      "url": "https://www.adzuna.in/details/6001461608"
+    },
+    {
+      "id": "6001429083",
+      "title": "Senior Analyst/Associate - Data Analyst",
+      "company": "Future Standard",
+      "url": "https://www.adzuna.in/details/6001429083"
+    },
+    {
+      "id": "6000805227",
+      "title": "Data Analyst",
+      "company": "Kyndryl",
+      "url": "https://www.adzuna.in/details/6000805227"
+    },
+    {
+      "id": "6000804540",
+      "title": "Data Analyst",
+      "company": "Insight Global",
+      "url": "https://www.adzuna.in/details/6000804540"
+    },
+    {
+      "id": "5997996462",
+      "title": "Senior Data Analyst",
+      "company": "Scripbox",
+      "url": "https://www.adzuna.in/details/5997996462"
+    },
+    {
+      "id": "5996767200",
+      "title": "Senior Data Analyst",
+      "company": "Smiths Detection",
+      "url": "https://www.adzuna.in/details/5996767200"
+    },
+    {
+      "id": "5996252513",
+      "title": "Data Analyst II",
+      "company": "MiQ",
+      "url": "https://www.adzuna.in/details/5996252513"
+    },
+    {
+      "id": "5995666089",
+      "title": "Data Analyst",
+      "company": "Danaher Corporation",
+      "url": "https://www.adzuna.in/details/5995666089"
+    },
+    {
+      "id": "5994548741",
+      "title": "Senior Data Analyst",
+      "company": "7-Eleven Global Solution Center – India",
+      "url": "https://www.adzuna.in/details/5994548741"
+    },
+    {
+      "id": "5993596793",
+      "title": "Data Operation Analyst",
+      "company": "Acme Services Private Limited",
+      "url": "https://www.adzuna.in/details/5993596793"
+    },
+    {
+      "id": "5993508417",
+      "title": "Data Analyst-IDI-CSR COE",
+      "company": "Sattva Consulting",
+      "url": "https://www.adzuna.in/details/5993508417"
+    },
+    {
+      "id": "5993356835",
+      "title": "Senior Data Analyst, Ingredients (6 Months Fixed Contract)",
+      "company": "Euromonitor",
+      "url": "https://www.adzuna.in/details/5993356835"
+    },
+    {
+      "id": "5991319463",
+      "title": "Data Analyst- Finance",
+      "company": "Paytm",
+      "url": "https://www.adzuna.in/details/5991319463"
+    },
+    {
+      "id": "5990723811",
+      "title": "Senior Data Analyst",
+      "company": "Epsilon",
+      "url": "https://www.adzuna.in/details/5990723811"
+    },
+    {
+      "id": "5989783492",
+      "title": "Data Analyst",
+      "company": "India’s first online school",
+      "url": "https://www.adzuna.in/details/5989783492"
+    },
+    {
+      "id": "5989225523",
+      "title": "Business Analyst III",
+      "company": "ThermoFisher Scientific",
+      "url": "https://www.adzuna.in/details/5989225523"
+    },
+    {
+      "id": "5989213908",
+      "title": "Principal Business Analyst",
+      "company": "Kroger Capability Center",
+      "url": "https://www.adzuna.in/details/5989213908"
+    },
+    {
+      "id": "5989213693",
+      "title": "Lead Business Analyst I",
+      "company": "Kroger Capability Center",
+      "url": "https://www.adzuna.in/details/5989213693"
+    },
+    {
+      "id": "5988869393",
+      "title": "Senior Data Analyst",
+      "company": "Eurofins GSC IT DC",
+      "url": "https://www.adzuna.in/details/5988869393"
+    },
+    {
+      "id": "5988869388",
+      "title": "BI/Data Analyst - Power Platform",
+      "company": "Eurofins GSC IT DC",
+      "url": "https://www.adzuna.in/details/5988869388"
+    },
+    {
+      "id": "5988259882",
+      "title": "Business Analyst",
+      "company": "India’s first online school",
+      "url": "https://www.adzuna.in/details/5988259882"
+    },
+    {
+      "id": "5987462482",
+      "title": "Senior Data Analyst",
+      "company": "Target",
+      "url": "https://www.adzuna.in/details/5987462482"
+    },
+    {
+      "id": "5987239980",
+      "title": "Data Analyst",
+      "company": "ascendion",
+      "url": "https://www.adzuna.in/details/5987239980"
+    },
+    {
+      "id": "5987233012",
+      "title": "Sr. Data Analyst",
+      "company": "Time Hack Consulting",
+      "url": "https://www.adzuna.in/details/5987233012"
+    },
+    {
+      "id": "5986479610",
+      "title": "Data Visualization - Analyst",
+      "company": "JPMorganChase",
+      "url": "https://www.adzuna.in/details/5986479610"
+    },
+    {
+      "id": "5986177203",
+      "title": "(Senior) Data Analyst",
+      "company": "Euromonitor",
+      "url": "https://www.adzuna.in/details/5986177203"
+    },
+    {
+      "id": "5985833675",
+      "title": "Data Science Analyst - Cigna Healthcare",
+      "company": "The Cigna Group",
+      "url": "https://www.adzuna.in/details/5985833675"
+    },
+    {
+      "id": "5984919007",
+      "title": "Product Development Data Analyst and Client Reporting Specialist, Assistant Vice President",
+      "company": "State Street",
+      "url": "https://www.adzuna.in/details/5984919007"
+    },
+    {
+      "id": "5983734064",
+      "title": "Data Analyst",
+      "company": "Smiths Detection",
+      "url": "https://www.adzuna.in/details/5983734064"
+    },
+    {
+      "id": "5983333856",
+      "title": "Business Analyst",
+      "company": "Flexing It",
+      "url": "https://www.adzuna.in/details/5983333856"
+    },
+    {
+      "id": "5983333533",
+      "title": "DATA ANALYST L3",
+      "company": "Wipro",
+      "url": "https://www.adzuna.in/details/5983333533"
+    },
+    {
+      "id": "5982300432",
+      "title": "Data Analyst",
+      "company": "IBM",
+      "url": "https://www.adzuna.in/details/5982300432"
+    },
+    {
+      "id": "5979238099",
+      "title": "Data Analyst",
+      "company": "Zimmer Biomet",
+      "url": "https://www.adzuna.in/details/5979238099"
+    },
+    {
+      "id": "5975254354",
+      "title": "Blockchain Reference Data Analyst",
+      "company": "Lukka",
+      "url": "https://www.adzuna.in/details/5975254354"
+    },
+    {
+      "id": "5973111570",
+      "title": "AI Data Analyst",
+      "company": "Rockwell Automation",
+      "url": "https://www.adzuna.in/details/5973111570"
+    },
+    {
+      "id": "5972595057",
+      "title": "Data Analyst and Auditor Support - Environment Health and Safety",
+      "company": "3M",
+      "url": "https://www.adzuna.in/details/5972595057"
+    },
+    {
+      "id": "5972408749",
+      "title": "Data Analyst",
+      "company": "Aditi Tech Consulting Private Limited",
+      "url": "https://www.adzuna.in/details/5972408749"
+    },
+    {
+      "id": "5972370915",
+      "title": "Data Analyst",
+      "company": "Gururo",
+      "url": "https://www.adzuna.in/details/5972370915"
+    },
+    {
+      "id": "5970562569",
+      "title": "Data Science Analyst",
+      "company": "eBay",
+      "url": "https://www.adzuna.in/details/5970562569"
+    },
+    {
+      "id": "5970531286",
+      "title": "Senior Data Analyst",
+      "company": "Noora Health",
+      "url": "https://www.adzuna.in/details/5970531286"
+    },
+    {
+      "id": "5969568911",
+      "title": "Data Analyst",
+      "company": "Eurofins GSC IT DC",
+      "url": "https://www.adzuna.in/details/5969568911"
+    },
+    {
+      "id": "5965395340",
+      "title": "Sr. Data Research Analyst II",
+      "company": "RELX INC",
+      "url": "https://www.adzuna.in/details/5965395340"
+    },
+    {
+      "id": "5964782207",
+      "title": "Finance and Strategy Data Analyst",
+      "company": "Stripe",
+      "url": "https://www.adzuna.in/details/5964782207"
+    },
+    {
+      "id": "5964774530",
+      "title": "Data Analyst",
+      "company": "Fam",
+      "url": "https://www.adzuna.in/details/5964774530"
+    },
+    {
+      "id": "5964494066",
+      "title": "Clinical Data Analyst",
+      "company": "HyrHub",
+      "url": "https://www.adzuna.in/details/5964494066"
+    },
+    {
+      "id": "5963463980",
+      "title": "Data Analyst -Technical Lead",
+      "company": "RGBSI",
+      "url": "https://www.adzuna.in/details/5963463980"
+    },
+    {
+      "id": "5963084588",
+      "title": "Senior Clinical Data Analyst",
+      "company": "HyrHub",
+      "url": "https://www.adzuna.in/details/5963084588"
+    }
+  ]
+}
