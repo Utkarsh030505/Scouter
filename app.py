@@ -1,4 +1,5 @@
 """Thin Streamlit UI adapter for Talent Market Scout (presentation only)."""
+
 from __future__ import annotations
 
 import uuid
@@ -37,14 +38,18 @@ def _execute(
 ) -> None:
     st.session_state["last_error"] = None
     with st.status("Running hiring market analysis...", expanded=True) as status_box:
+
         def _on_update(node_name: str, update: dict) -> None:
             status_box.write(format_node_status(node_name, update))
 
         try:
             if answers is not None:
                 outcome = resume_run(
-                    res.graph, st.session_state["thread_id"], answers,
-                    on_node_update=_on_update, max_concurrency=res.settings.analyse_max_concurrency,
+                    res.graph,
+                    st.session_state["thread_id"],
+                    answers,
+                    on_node_update=_on_update,
+                    max_concurrency=res.settings.analyse_max_concurrency,
                 )
             else:
                 res.gateway.reset_run_counters()
@@ -53,13 +58,17 @@ def _execute(
                 st.session_state["thread_id"] = tid
                 st.session_state["run_count"] += 1
                 outcome = start_run(
-                    res.graph, raw_request or "", thread_id=tid,
-                    on_node_update=_on_update, max_concurrency=res.settings.analyse_max_concurrency,
+                    res.graph,
+                    raw_request or "",
+                    thread_id=tid,
+                    on_node_update=_on_update,
+                    max_concurrency=res.settings.analyse_max_concurrency,
                 )
             st.session_state["last_result"] = outcome
             status_box.update(
                 label="Clarification needed" if outcome.interrupted else "Analysis complete",
-                state="complete", expanded=False,
+                state="complete",
+                expanded=False,
             )
         except (BudgetExceeded, LLMOutputError, LLMUnavailable) as exc:
             st.session_state["last_error"] = str(exc)
@@ -157,7 +166,8 @@ def main() -> None:
             placeholder="e.g. Data Analyst, Bangalore or Engineer, Texas",
         )
         submitted = st.form_submit_button(
-            "Run analysis", type="secondary" if has_interrupt else "primary",
+            "Run analysis",
+            type="secondary" if has_interrupt else "primary",
             disabled=(not authorized or limit_reached),
         )
     if submitted:

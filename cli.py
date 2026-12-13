@@ -1,4 +1,5 @@
 """Terminal CLI adapter for Talent Market Scout (presentation only)."""
+
 from __future__ import annotations
 
 import argparse
@@ -69,14 +70,8 @@ def _print_node_progress(node_name: str, update: dict[str, Any]) -> None:
         ai_msg = update.get("fetch_ai_message")
         calls = getattr(ai_msg, "tool_calls", None) or []
         arg_keys = ("country", "what", "where", "page", "results_per_page", "max_days_old")
-        summary = [
-            {k: tc.get("args", {}).get(k) for k in arg_keys}
-            for tc in calls
-        ]
-        print(
-            f"  [fetch_agent] tool_calls={len(calls)} "
-            f"parallel={len(calls) > 1} args={summary}"
-        )
+        summary = [{k: tc.get("args", {}).get(k) for k in arg_keys} for tc in calls]
+        print(f"  [fetch_agent] tool_calls={len(calls)} parallel={len(calls) > 1} args={summary}")
     elif node_name == "execute_tool_calls":
         raw = update.get("raw_fetched_count", 0)
         calls = update.get("api_calls_used", "?")
@@ -116,12 +111,9 @@ def _print_summary(state: dict[str, Any], *, out_dir: Path, elapsed_s: float) ->
     if brief is not None:
         print(f"Target: {brief.role} — {brief.location}")
         print(f"Suggested Title: {brief.recommendations.suggested_title}")
+        print(f"Outlook: {brief.hiring_outlook.rating} — {brief.hiring_outlook.reason}")
         print(
-            f"Outlook: {brief.hiring_outlook.rating} — {brief.hiring_outlook.reason}"
-        )
-        print(
-            f"Insights: {len(brief.insights)} | "
-            f"Evidence postings: {len(brief.evidence_appendix)}"
+            f"Insights: {len(brief.insights)} | Evidence postings: {len(brief.evidence_appendix)}"
         )
         if brief.run_notes.degradations:
             print("Degradations / Warnings:")
@@ -261,10 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     elapsed_s = time.perf_counter() - started
     _print_summary(result.state, out_dir=out_dir, elapsed_s=elapsed_s)
     if gateway is not None:
-        print(
-            f"LLM run stats: calls={gateway.calls_used}, "
-            f"repair_retries={gateway.repair_retries}"
-        )
+        print(f"LLM run stats: calls={gateway.calls_used}, repair_retries={gateway.repair_retries}")
     return 0
 
 

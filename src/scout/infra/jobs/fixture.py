@@ -1,4 +1,5 @@
 """Offline fixture-backed JobsProvider for tests and `--offline` CLI runs."""
+
 from __future__ import annotations
 
 import json
@@ -44,9 +45,7 @@ class FixtureProvider:
         country_key = country.strip().lower()
         path = self._country_files.get(country_key)
         if path is None or not path.exists():
-            raise ProviderError(
-                f"No fixture file configured for country={country_key!r}."
-            )
+            raise ProviderError(f"No fixture file configured for country={country_key!r}.")
         payload: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
         # Support both raw Adzuna response dicts and {"query": ..., "response": ...} wrappers
         if "response" in payload and "results" not in payload:

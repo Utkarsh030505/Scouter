@@ -3,6 +3,7 @@
 All model names, per-node thinking levels, API caps, and analytics thresholds
 live here so no module hardcodes operational limits.
 """
+
 from __future__ import annotations
 
 from pathlib import Path

@@ -1,4 +1,5 @@
 """All LLM prompt builders live here so wording is easy to inspect and tune."""
+
 from __future__ import annotations
 
 import json
@@ -210,9 +211,7 @@ def build_fetch_agent_messages(
     if executed_queries:
         lines.append("Prior executed queries (do not repeat):")
         lines.extend(f"  - {q}" for q in executed_queries)
-    lines.append(
-        f"\nEmit up to {call_allotment} search_jobs tool call(s) right now."
-    )
+    lines.append(f"\nEmit up to {call_allotment} search_jobs tool call(s) right now.")
     return [
         SystemMessage(content=FETCH_AGENT_SYSTEM_PROMPT),
         HumanMessage(content="\n".join(lines)),

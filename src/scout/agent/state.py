@@ -1,4 +1,5 @@
 """LangGraph state schema and reducers for Talent Market Scout."""
+
 from __future__ import annotations
 
 import re
@@ -35,9 +36,7 @@ def posting_dedupe_key(posting: Posting) -> tuple[str, str, str]:
     )
 
 
-def merge_dedupe(
-    existing: list[Posting] | None, new: list[Posting] | None
-) -> list[Posting]:
+def merge_dedupe(existing: list[Posting] | None, new: list[Posting] | None) -> list[Posting]:
     """State reducer that merges posting lists, deduping by id then normalized key."""
     merged: list[Posting] = []
     seen_ids: set[str] = set()
@@ -56,9 +55,7 @@ def merge_dedupe(
     return merged
 
 
-def merge_dicts(
-    existing: dict[str, int] | None, new: dict[str, int] | None
-) -> dict[str, int]:
+def merge_dicts(existing: dict[str, int] | None, new: dict[str, int] | None) -> dict[str, int]:
     """State reducer that merges query -> total match count mappings."""
     merged = dict(existing or {})
     merged.update(new or {})

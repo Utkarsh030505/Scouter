@@ -1,4 +1,5 @@
 """Brief-generation node: structured LLM draft, validation, grounding check, and fallback."""
+
 from __future__ import annotations
 
 import math
@@ -411,15 +412,13 @@ def _build_fallback_brief_draft(
             f"with an annual range of {band_disp}."
         )
 
-    qualified = [
-        sk.skill for sk in stats.top_skills if sk.n_postings >= lead_skill_min_postings
-    ][:5]
+    qualified = [sk.skill for sk in stats.top_skills if sk.n_postings >= lead_skill_min_postings][
+        :5
+    ]
     if len(qualified) >= 3:
         skills_phrase = ", ".join(qualified)
     elif qualified:
-        skills_phrase = (
-            f"{', '.join(qualified)} (thin skills evidence — Low confidence)"
-        )
+        skills_phrase = f"{', '.join(qualified)} (thin skills evidence — Low confidence)"
     else:
         skills_phrase = "none above threshold (thin skills evidence — Low confidence)"
 
@@ -428,11 +427,7 @@ def _build_fallback_brief_draft(
         conf_notes.append(f"disclosed pay sample confidence is Low ({s.n_disclosed} postings)")
     if len(qualified) < 3:
         conf_notes.append("skills evidence is thin (Low confidence)")
-    weakest_clause = (
-        f" Overall caveat: {'; '.join(conf_notes)}."
-        if conf_notes
-        else ""
-    )
+    weakest_clause = f" Overall caveat: {'; '.join(conf_notes)}." if conf_notes else ""
 
     summary = (
         f"In a sample of {d.total_analysed} postings from the last {d.search_window_days} days "
@@ -754,9 +749,7 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
             )
 
         lead_skills = [
-            sk.skill
-            for sk in stats.top_skills
-            if sk.n_postings >= settings.lead_skill_min_postings
+            sk.skill for sk in stats.top_skills if sk.n_postings >= settings.lead_skill_min_postings
         ][:5]
         lead_skills_note: str | None = None
         if len(lead_skills) < 3:

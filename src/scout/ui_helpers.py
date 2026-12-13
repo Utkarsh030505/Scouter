@@ -1,4 +1,5 @@
 """Pure presentation and session-wiring helpers for the Streamlit UI (`app.py`)."""
+
 from __future__ import annotations
 
 import hmac
@@ -48,10 +49,7 @@ def confidence_chip_html(confidence: str) -> str:
 
 def format_sample_basis(insight: Insight) -> str:
     """Format an insight's sample count in plain text (no floats)."""
-    if (
-        insight.base_sample_size is not None
-        and insight.base_sample_size != insight.postings_behind
-    ):
+    if insight.base_sample_size is not None and insight.base_sample_size != insight.postings_behind:
         return f"{insight.postings_behind} of {insight.base_sample_size} postings"
     return f"{insight.postings_behind} postings behind"
 
@@ -225,8 +223,7 @@ def format_node_status(node_name: str, update: dict[str, Any]) -> str:
     if node_name == "plan_batches":
         batches = update.get("batches", [])
         return (
-            f"Batching: {sum(len(b) for b in batches)} posting(s) "
-            f"across {len(batches)} batch(es)"
+            f"Batching: {sum(len(b) for b in batches)} posting(s) across {len(batches)} batch(es)"
         )
     if node_name == "analyse_batch":
         res = (update.get("batch_results") or [None])[0]

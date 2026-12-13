@@ -1,4 +1,5 @@
 """Compute-stats node: joins batch results and runs deterministic domain analytics."""
+
 from __future__ import annotations
 
 from typing import Any

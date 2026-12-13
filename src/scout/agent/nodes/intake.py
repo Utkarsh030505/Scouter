@@ -1,4 +1,5 @@
 """Intake node: parses the hiring request and identifies blocking ambiguities."""
+
 from __future__ import annotations
 
 import re

@@ -1,4 +1,5 @@
 """Deterministic compensation analytics with floor and Tukey outlier filtering."""
+
 from __future__ import annotations
 
 import statistics

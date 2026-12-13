@@ -1,4 +1,5 @@
 """Adzuna Jobs API provider with sanitization, budget protection, and record-replay."""
+
 from __future__ import annotations
 
 import html
@@ -112,9 +113,7 @@ def map_adzuna_response(
                 salary_min=_parse_salary(row.get("salary_min")),
                 salary_max=_parse_salary(row.get("salary_max")),
                 salary_is_predicted=str(row.get("salary_is_predicted", "0")) == "1",
-                description=clean_text(
-                    row.get("description"), max_chars=description_max_chars
-                ),
+                description=clean_text(row.get("description"), max_chars=description_max_chars),
             )
         )
 
@@ -259,9 +258,7 @@ class AdzunaProvider:
             saved_path = self._cache.save(cache_key_params, payload)
             self._served_cache_paths.add(saved_path.resolve())
 
-        return map_adzuna_response(
-            payload, description_max_chars=self._description_max_chars
-        )
+        return map_adzuna_response(payload, description_max_chars=self._description_max_chars)
 
     def _fetch_live(self, country: str, query_params: dict[str, Any]) -> dict[str, Any]:
         page = int(query_params["page"])
@@ -292,9 +289,7 @@ class AdzunaProvider:
             if response.status_code == 429:
                 retry_after_raw = response.headers.get("Retry-After")
                 retry_after = (
-                    int(retry_after_raw)
-                    if retry_after_raw and retry_after_raw.isdigit()
-                    else None
+                    int(retry_after_raw) if retry_after_raw and retry_after_raw.isdigit() else None
                 )
                 raise ProviderRateLimited(
                     f"Adzuna HTTP 429 rate limited for country={country}",
@@ -305,9 +300,7 @@ class AdzunaProvider:
                     f"Adzuna HTTP {response.status_code} for country={country}"
                 )
             if response.status_code >= 400:
-                raise ProviderError(
-                    f"Adzuna HTTP {response.status_code} for country={country}"
-                )
+                raise ProviderError(f"Adzuna HTTP {response.status_code} for country={country}")
             try:
                 data = response.json()
             except ValueError as exc:
@@ -321,6 +314,4 @@ class AdzunaProvider:
         except ProviderError:
             raise
         except httpx.HTTPError as exc:
-            raise ProviderError(
-                f"Adzuna request failed: {_redact(str(exc), secrets)}"
-            ) from None
+            raise ProviderError(f"Adzuna request failed: {_redact(str(exc), secrets)}") from None

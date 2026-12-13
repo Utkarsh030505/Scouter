@@ -1,4 +1,5 @@
 """Phase 3 offline graph tests for Send batching, partial failures, and MarketStats."""
+
 from __future__ import annotations
 
 import re

@@ -1,4 +1,5 @@
 """Centralized LLM gateway for rate limiting, call budgets, retries, and structured output."""
+
 from __future__ import annotations
 
 import json
@@ -261,9 +262,7 @@ class LLMGateway:
     ) -> T:
         """Invoke the model with Pydantic structured output and up to 2 repair retries."""
         model = self._get_model(thinking)
-        runnable = model.with_structured_output(
-            schema, method="json_schema", include_raw=True
-        )
+        runnable = model.with_structured_output(schema, method="json_schema", include_raw=True)
         conversation: list[BaseMessage] = list(messages)
         if not conversation or not isinstance(conversation[-1], HumanMessage):
             raise ValueError("LLM messages must end with a HumanMessage for Gemini.")

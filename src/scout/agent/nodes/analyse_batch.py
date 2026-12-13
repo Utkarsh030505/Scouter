@@ -1,4 +1,5 @@
 """Batch analysis worker node invoked in parallel via LangGraph Send."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -76,8 +77,7 @@ def make_analyse_batch_node(llm_gateway: Any, settings: Settings):
             )
         if missing_refs:
             run_notes.append(
-                f"Batch {batch_id}: model omitted {len(missing_refs)} ref(s); "
-                "marked unanalysed."
+                f"Batch {batch_id}: model omitted {len(missing_refs)} ref(s); marked unanalysed."
             )
 
         update: dict[str, Any] = {

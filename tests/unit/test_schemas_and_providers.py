@@ -1,4 +1,5 @@
 """Unit tests for Phase 1 schemas, routing, FixtureProvider, and AdzunaProvider."""
+
 from __future__ import annotations
 
 import json
@@ -81,9 +82,7 @@ def test_posting_has_disclosed_salary(
     ("raw_flag", "expected_predicted"),
     [("0", False), (0, False), ("1", True), (1, True), (None, False)],
 )
-def test_map_adzuna_response_row_mapping(
-    raw_flag: object, expected_predicted: bool
-) -> None:
+def test_map_adzuna_response_row_mapping(raw_flag: object, expected_predicted: bool) -> None:
     payload = {
         "count": 3,
         "results": [

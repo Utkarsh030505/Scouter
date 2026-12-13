@@ -1,4 +1,5 @@
 """Deterministic confidence rating helper for market metrics."""
+
 from __future__ import annotations
 
 from scout.domain.schemas import ConfidenceLevel

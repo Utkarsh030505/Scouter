@@ -3,6 +3,7 @@
 Schemas sent to the LLM stay flat and simple so Gemini structured output
 validates reliably without deep unions or free-form dicts.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -260,9 +261,7 @@ class RunNotes(BaseModel):
     degradations: list[str] = Field(default_factory=list)
     fetch_errors: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
-    outlook_caveat: str = (
-        "Outlook is based on demand-side signals only (no candidate supply data)."
-    )
+    outlook_caveat: str = "Outlook is based on demand-side signals only (no candidate supply data)."
     pay_caveat: str = (
         "Pay statistics reflect only the share of postings that disclose pay, "
         "which may skew to larger employers."

@@ -4,6 +4,7 @@ Makes at most two live calls (`in` and `us`, 50 results each), records raw
 responses to `.cache/adzuna/<hash>.json`, and replays from cache if run again
 so the 25-call pending-activation budget is never spent twice.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -130,9 +131,7 @@ def _summarise_country(query: dict[str, Any], payload: dict[str, Any], was_live:
 
     desc_lengths = [len(str(item.get("description") or "")) for item in results]
     ellipsis_count = sum(
-        1
-        for item in results
-        if str(item.get("description") or "").rstrip().endswith(("...", "…"))
+        1 for item in results if str(item.get("description") or "").rstrip().endswith(("...", "…"))
     )
 
     predicted_raw_counts: dict[str, int] = {}

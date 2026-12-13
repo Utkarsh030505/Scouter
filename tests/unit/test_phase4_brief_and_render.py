@@ -1,4 +1,5 @@
 """Unit tests for Phase 4/4b formatting, grounding, evidence, render, and outputs."""
+
 from __future__ import annotations
 
 import re
@@ -200,9 +201,7 @@ def test_numeric_grounding_accepts_raw_and_display_warns_on_invented() -> None:
             "31% posted in the last 7 days with a median age of 9 days across 41 employers."
         ),
     )
-    assert (
-        check_numeric_grounding(display_draft, stats, fetched_count=100, unique_count=95) == []
-    )
+    assert check_numeric_grounding(display_draft, stats, fetched_count=100, unique_count=95) == []
     # Raw forms must also be accepted by grounding check
     raw_draft = BriefDraft(
         summary="0.3137 posted in 7 days, median age 9.4 days, median pay 1275000.0 INR.",
@@ -236,9 +235,7 @@ def test_numeric_grounding_accepts_raw_and_display_warns_on_invented() -> None:
         outlook="Competitive",
         outlook_reason="49 relevant postings across 41 employers.",
     )
-    warnings = check_numeric_grounding(
-        invented_draft, stats, fetched_count=100, unique_count=95
-    )
+    warnings = check_numeric_grounding(invented_draft, stats, fetched_count=100, unique_count=95)
     assert len(warnings) == 3
     assert any("42%" in w for w in warnings)
     assert any("250" in w for w in warnings)
@@ -614,4 +611,3 @@ def test_windows_cp1252_console_reconfigure_prints_rupee_without_raising(monkeyp
     cp_stream.flush()
     written = raw_buf.getvalue().decode("utf-8")
     assert "₹12.75 lakh" in written
-

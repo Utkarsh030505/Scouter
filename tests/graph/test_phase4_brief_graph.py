@@ -1,4 +1,5 @@
 """Phase 4/4b offline graph tests for write_brief assembly, repairs, fallback, and evidence."""
+
 from __future__ import annotations
 
 import re
@@ -231,9 +232,7 @@ def test_unknown_metric_key_bad_title_one_signal_and_bad_skill_trigger_repair() 
         outlook_reason="35 postings across 35 employers.",
     )
     # Test 1: bogus metric_key + bad title repair
-    llm = ScriptedPhase4LLMGateway(
-        brief_responses=[bad_key_draft, bad_title_draft, valid_draft]
-    )
+    llm = ScriptedPhase4LLMGateway(brief_responses=[bad_key_draft, bad_title_draft, valid_draft])
     graph = build_graph(
         GraphDeps(settings=Settings(_env_file=None), llm_gateway=llm, jobs_provider=provider),
         checkpointer=MemorySaver(),
@@ -266,9 +265,7 @@ def test_unknown_metric_key_bad_title_one_signal_and_bad_skill_trigger_repair() 
         outlook="Competitive",
         outlook_reason="With 31% posted in the last 7 days, hiring is competitive.",
     )
-    llm2 = ScriptedPhase4LLMGateway(
-        brief_responses=[bad_skill_only, one_signal_only, valid_draft]
-    )
+    llm2 = ScriptedPhase4LLMGateway(brief_responses=[bad_skill_only, one_signal_only, valid_draft])
     graph2 = build_graph(
         GraphDeps(
             settings=Settings(_env_file=None),

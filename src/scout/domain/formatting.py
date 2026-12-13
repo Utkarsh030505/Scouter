@@ -1,4 +1,5 @@
 """Pure formatting and LLM-safe display helpers (no I/O or LLM imports)."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
@@ -173,14 +174,10 @@ def build_llm_stats_payload(
         and s.p25 is not None
         and s.p75 is not None
     ):
-        salary_payload["median_display"] = format_salary(
-            s.median, s.currency, include_period=True
-        )
+        salary_payload["median_display"] = format_salary(s.median, s.currency, include_period=True)
         salary_payload["p25_display"] = format_salary(s.p25, s.currency)
         salary_payload["p75_display"] = format_salary(s.p75, s.currency)
-        salary_payload["band_display"] = format_salary_band(
-            s.p25, s.median, s.p75, s.currency
-        )
+        salary_payload["band_display"] = format_salary_band(s.p25, s.median, s.p75, s.currency)
 
     repeated_skills = [sk for sk in stats.top_skills if sk.n_postings >= 2]
     qualified_lead_skills = [
@@ -221,9 +218,7 @@ def build_llm_stats_payload(
         and (k != "skills_top" or repeated_skills)
     }
     weakest_level = (
-        min(active_conf.values(), key=lambda c: conf_rank.get(c, 2))
-        if active_conf
-        else "Low"
+        min(active_conf.values(), key=lambda c: conf_rank.get(c, 2)) if active_conf else "Low"
     )
     weakest_metrics = [k for k, v in active_conf.items() if v == weakest_level]
 
@@ -243,8 +238,7 @@ def build_llm_stats_payload(
                     "ratio": f"{sk.n_postings} of {n_relevant}",
                     "share_display": format_percent(sk.share),
                     "display": (
-                        f"{sk.skill}: {sk.n_postings} of {n_relevant} "
-                        f"({format_percent(sk.share)})"
+                        f"{sk.skill}: {sk.n_postings} of {n_relevant} ({format_percent(sk.share)})"
                     ),
                 }
                 for sk in repeated_skills

@@ -1,4 +1,5 @@
 """LangGraph StateGraph assembly with injected collaborators and MemorySaver."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -87,16 +88,12 @@ def build_graph(
     )
     builder.add_node(
         "execute_tool_calls",
-        make_execute_tool_calls_node(
-            provider, deps.settings, call_budget=deps.call_budget
-        ),
+        make_execute_tool_calls_node(provider, deps.settings, call_budget=deps.call_budget),
     )
     builder.add_node("assess", assess)
     builder.add_node("broaden", broaden)
     builder.add_node("plan_batches", make_plan_batches_node(deps.settings))
-    builder.add_node(
-        "analyse_batch", make_analyse_batch_node(deps.llm_gateway, deps.settings)
-    )
+    builder.add_node("analyse_batch", make_analyse_batch_node(deps.llm_gateway, deps.settings))
     builder.add_node("compute_stats", make_compute_stats_node(deps.settings))
     builder.add_node("write_brief", make_write_brief_node(deps.llm_gateway, deps.settings))
     builder.add_node("insufficient", insufficient)

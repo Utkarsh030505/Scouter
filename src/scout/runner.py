@@ -1,4 +1,5 @@
 """Shared execution helpers for starting, resuming, and saving Scout runs."""
+
 from __future__ import annotations
 
 import uuid
@@ -35,9 +36,7 @@ def _build_config(thread_id: str, max_concurrency: int | None) -> dict[str, Any]
     return config
 
 
-def _interrupt_to_run_result(
-    thread_id: str, interrupts: Any, state: dict[str, Any]
-) -> RunResult:
+def _interrupt_to_run_result(thread_id: str, interrupts: Any, state: dict[str, Any]) -> RunResult:
     first = interrupts[0]
     payload = getattr(first, "value", first)
     if isinstance(payload, dict):
@@ -166,9 +165,7 @@ def format_questions_markdown(qa_history: list[QAPair]) -> str:
 
 def write_brief_outputs(state: dict[str, Any], out_dir: Path | None = None) -> Path:
     """Write brief.json, brief.md, and questions.md (if paused) to `out_dir`."""
-    target_dir = out_dir or (
-        Path("outputs") / datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-    )
+    target_dir = out_dir or (Path("outputs") / datetime.now(UTC).strftime("%Y%m%d_%H%M%S"))
     target_dir.mkdir(parents=True, exist_ok=True)
 
     brief = state.get("brief")

@@ -1,4 +1,5 @@
 """Deterministic demand, recency, title, and employer analytics."""
+
 from __future__ import annotations
 
 import re
@@ -39,10 +40,7 @@ def normalize_title(title: str | None) -> str | None:
     cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip(" .-")
     if not cleaned:
         return None
-    words = [
-        word.upper() if word in _ACRONYMS else word.capitalize()
-        for word in cleaned.split()
-    ]
+    words = [word.upper() if word in _ACRONYMS else word.capitalize() for word in cleaned.split()]
     return " ".join(words)
 
 
@@ -96,9 +94,7 @@ def compute_demand_stats(
         share_7 = round(sum(1 for age in ages_days if age <= 7.0) / n_dated, 4)
         share_30 = round(sum(1 for age in ages_days if age <= 30.0) / n_dated, 4)
 
-    sorted_employers = sorted(
-        employer_counts.items(), key=lambda pair: (-pair[1], pair[0])
-    )[:10]
+    sorted_employers = sorted(employer_counts.items(), key=lambda pair: (-pair[1], pair[0]))[:10]
     top_employers: list[EmployerCount] = []
     for norm_name, count in sorted_employers:
         spellings = raw_spellings_by_norm.get(norm_name)
@@ -109,12 +105,8 @@ def compute_demand_stats(
         )
         top_employers.append(EmployerCount(name=display_name, count=count))
 
-    sorted_titles = sorted(
-        title_counts.items(), key=lambda pair: (-pair[1], pair[0])
-    )[:5]
-    top_titles = [
-        TitleCount(title=title, count=count) for title, count in sorted_titles
-    ]
+    sorted_titles = sorted(title_counts.items(), key=lambda pair: (-pair[1], pair[0]))[:5]
+    top_titles = [TitleCount(title=title, count=count) for title, count in sorted_titles]
 
     relevant_ids = [p.id for p in relevant_postings[:evidence_cap]]
     stats = DemandStats(

@@ -1,4 +1,5 @@
 """Phase 2 offline graph tests covering fetch loop, fallback, broadening, and errors."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -337,9 +338,7 @@ def test_graph_partial_tool_error_still_completes() -> None:
     assert "rate_limited" in res.state["fetch_errors"][0]
 
 
-def test_cli_prints_compact_node_progress_and_fetch_summary(
-    monkeypatch, capsys, tmp_path
-) -> None:
+def test_cli_prints_compact_node_progress_and_fetch_summary(monkeypatch, capsys, tmp_path) -> None:
     import cli
 
     postings = generate_synthetic_postings(total=35, relevant_count=35)
@@ -375,4 +374,3 @@ def test_cli_prints_compact_node_progress_and_fetch_summary(
     assert "=== Scout Brief Complete" in out
     assert (tmp_path / "brief.json").exists()
     assert (tmp_path / "brief.md").exists()
-

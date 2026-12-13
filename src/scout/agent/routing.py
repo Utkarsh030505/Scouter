@@ -1,4 +1,5 @@
 """Pure conditional-edge routing functions for the Scout StateGraph."""
+
 from __future__ import annotations
 
 from typing import Literal

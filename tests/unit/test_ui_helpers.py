@@ -1,4 +1,5 @@
 """Unit, design-token, WCAG contrast, and security audit tests for Streamlit UI helpers."""
+
 from __future__ import annotations
 
 import ast
@@ -45,11 +46,7 @@ def _srgb_channel(c: int) -> float:
 def _relative_luminance(hex_color: str) -> float:
     clean = hex_color.lstrip("#")
     r, g, b = int(clean[0:2], 16), int(clean[2:4], 16), int(clean[4:6], 16)
-    return (
-        0.2126 * _srgb_channel(r)
-        + 0.7152 * _srgb_channel(g)
-        + 0.0722 * _srgb_channel(b)
-    )
+    return 0.2126 * _srgb_channel(r) + 0.7152 * _srgb_channel(g) + 0.0722 * _srgb_channel(b)
 
 
 def _contrast_ratio(fg_hex: str, bg_hex: str) -> float:
@@ -92,10 +89,10 @@ def test_app_py_uses_unsafe_allow_html_only_with_static_css_and_fixed_markup() -
         assert node.args, "Expected explicit first argument on unsafe_allow_html call."
         arg0 = ast.unparse(node.args[0])
         allowed_calls.append(arg0)
-        is_allowed = (
-            arg0 == "confidence_chip_html(ins.confidence)"
-            or arg0 in {'f"<style>{css}</style>"', "f'<style>{css}</style>'"}
-        )
+        is_allowed = arg0 == "confidence_chip_html(ins.confidence)" or arg0 in {
+            'f"<style>{css}</style>"',
+            "f'<style>{css}</style>'",
+        }
         assert is_allowed, f"Forbidden dynamic unsafe_allow_html argument in app.py: {arg0}"
 
     assert len(allowed_calls) == 2
