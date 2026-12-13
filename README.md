@@ -1,80 +1,118 @@
 # Talent Market Scout
 
-A human-in-the-loop LangGraph agent that turns a hiring request (role, location, optional details) into an evidence-backed market brief (JSON and Markdown).
+A human-in-the-loop LangGraph agent that turns a hiring request (role, location, optional details) into an evidence-backed market brief (JSON, Markdown, and Streamlit UI).
 
-> **Status:** Phase 5 complete — CLI, LangGraph agent pipeline, Section 16 edge-case hardening, and recorded sample runs ready; Streamlit UI (`app.py`) in Phase 6. (client-ready 1–2 page `brief.md`, `evidence.md` sidecar, display-only formatting with zero raw decimals, multi-stat outlook, evidence-matched `skills_top` confidence, and unified `medium` thinking defaults).
+> **Status:** `v1.0.0` (Phase 6 complete) — CLI (`cli.py`), LangGraph HITL pipeline (`scout.agent`), Streamlit UI (`app.py`), Section 16 edge-case hardening, recorded samples (`samples/`), and 1-page technical write-up ([docs/WRITEUP.md](docs/WRITEUP.md)).
 
 ## Setup
 
-1. Create a virtual environment and install pinned dependencies (Python 3.11+, verified on Python 3.14.6):
+1. Create a virtual environment and install dependencies (Python 3.11+, verified on Python 3.14.6):
 
    ```powershell
    python -m venv .venv
-   .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+   # Runtime CLI + Streamlit UI:
+   .\.venv\Scripts\python.exe -m pip install -e ".[ui]"
+   # Or include pytest / ruff / respx for development & offline tests:
+   .\.venv\Scripts\python.exe -m pip install -e ".[ui,dev]"
    ```
 
-2. Copy `.env.example` to `.env` and set your API keys:
+2. Copy `.env.example` to `.env` (a fresh clone with no `.cache/` directory creates `.cache/` automatically on demand):
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+   Configure your credentials in `.env`:
    - `GEMINI_API_KEY` (Google AI Studio key; default model `gemini-3.5-flash-lite`)
    - `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` (Adzuna Jobs API)
-   - Explicit per-node thinking levels (`THINKING_INTAKE`, `THINKING_PLAN_SEARCH`, `THINKING_FETCH_AGENT`, `THINKING_ANALYSE_BATCH`, `THINKING_WRITE_BRIEF` all default to `medium`).
-   - Batch and brief controls: `MAX_POSTINGS_ANALYSED=300`, `MAX_CONCURRENCY=3`, `LEAD_SKILL_MIN_POSTINGS=3`.
+   - Per-node thinking defaults: `THINKING_INTAKE`, `THINKING_PLAN_SEARCH`, `THINKING_FETCH_AGENT`, `THINKING_ANALYSE_BATCH`, `THINKING_WRITE_BRIEF` (`medium`)
+   - Batch & skill thresholds: `MAX_POSTINGS_ANALYSED=300`, `MAX_CONCURRENCY=3`, `LEAD_SKILL_MIN_POSTINGS=3`
+   - UI session controls: `APP_MAX_RUNS=5` (per browser session), `APP_PASSCODE=` (optional)
 
-> [!WARNING]
-> **Adzuna 25-call pending-activation cap:** While the Adzuna key is pending activation, `config.py` and `.env.example` default to `JOBS_MODE=replay`, `MAX_API_CALLS_PER_RUN=4`, `API_CALLS_PER_ATTEMPT=2,1,1`, `ADZUNA_CALL_CAP=17` (preserving 8 calls for live demo), and `ADZUNA_PROVIDER_RETRIES=0`. Keep `JOBS_MODE=replay` during development and testing so recorded `.cache/adzuna/` responses are reused without spending live calls. Whenever `--jobs-mode live` is run, responses are automatically written to `.cache/adzuna/` for subsequent replay.
+### Adzuna Configuration Profiles
+
+- **Repository / Reviewer Defaults (active in `config.py` and `.env.example`):** suited for a normal activated Adzuna API key:
+  - `JOBS_MODE=live`, `MAX_API_CALLS_PER_RUN=12`, `API_CALLS_PER_ATTEMPT=4,3,3`, `ADZUNA_CALL_CAP=0` (uncapped; still logs usage to `.cache/adzuna_calls.json`), `ADZUNA_PROVIDER_RETRIES=2`.
+- **Strict Profile (commented in `.env.example`):** suited for a pending-activation key capped at 25 total test calls:
+  - `JOBS_MODE=replay`, `MAX_API_CALLS_PER_RUN=4`, `API_CALLS_PER_ATTEMPT=2,1,1`, `ADZUNA_CALL_CAP=17`, `ADZUNA_PROVIDER_RETRIES=0`. Whenever `JOBS_MODE=live` fetches pages, responses save under `.cache/adzuna/` for subsequent replay (when an exact query hash misses, replay uses approximate matching and logs a warning).
 
 > [!NOTE]
-> **Throughput:** The client-side `InMemoryRateLimiter` caps Gemini calls at 12 RPM (`0.2` RPS, 80% of the 15 RPM free-tier limit). Even though `Send` fans out `analyse_batch` workers concurrently (`MAX_CONCURRENCY=3`), the rate limiter serializes outbound Gemini requests at ~5s intervals, so a typical run takes ~30–60 seconds depending on batch count.
+> **Throughput:** The client-side `InMemoryRateLimiter` caps Gemini calls at `GEMINI_MAX_RPM=12` (`0.2` RPS). Although `Send` fans out `analyse_batch` workers concurrently (`MAX_CONCURRENCY=3`), outbound Gemini calls serialize at ~5s intervals (~30–60s per run).
 
-## CLI Flags & Usage
+## Running the CLI & Web UI
+
+### Web UI (`app.py`)
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+The UI caches the compiled `StateGraph` + `MemorySaver` via `st.cache_resource`, preserves a per-session `thread_id` across clarifying pauses, streams node updates via `st.status`, renders styled summary/insight/dark-outlook/metric cards, shows `Run Notes & Caveats` and `evidence.md` in expanders, and provides `brief.md` / `brief.json` downloads.
+
+| Clarification Form (HITL Pause) | Replay Brief View (`Data Analyst, Bangalore`) |
+| --- | --- |
+| ![Clarification pause UI](docs/images/ui_clarify.png) | ![Brief cards UI](docs/images/ui_brief_bangalore.png) |
 
 ### CLI (`cli.py`)
 
 ```powershell
-# Default replay mode (uses Gemini + recorded .cache/adzuna/ responses; 0 live Adzuna calls)
+# Inspect flags
+.\.venv\Scripts\python.exe cli.py --help
+
+# Live run (or override to replay against .cache/adzuna/ without live Adzuna calls)
 .\.venv\Scripts\python.exe cli.py "Data Analyst, Bangalore" --jobs-mode replay
 
-# Non-interactive clarification with repeatable --answer flags
+# Save outputs to a custom folder
+.\.venv\Scripts\python.exe cli.py "Data Analyst, Bangalore" --jobs-mode replay --out outputs\my_run
+
+# Non-interactive clarification using repeatable --answer flags
 .\.venv\Scripts\python.exe cli.py "Engineer, Texas" --jobs-mode replay --answer "Software Engineer" --answer "Austin, Texas" --out outputs\my_run
 
-# Offline mode (uses Gemini + trimmed tests/fixtures/ via FixtureProvider)
+# Fixture mode (0 Adzuna network or cache access; still uses GEMINI_API_KEY for LLM calls)
 .\.venv\Scripts\python.exe cli.py "Data Analyst, Bangalore" --offline
-
-# Interactive ambiguous request (pauses with clarifying questions, then resumes on the same thread)
-.\.venv\Scripts\python.exe cli.py "Engineer, Texas" --offline
 ```
 
-**CLI Flags & Outputs:**
-- `--offline`: Force `FixtureProvider` (trimmed `tests/fixtures/` files; 0 Adzuna network or cache access).
-- `--jobs-mode {live,replay}`: Override `JOBS_MODE` (`replay` reads `.cache/adzuna/`; `live` queries Adzuna and always records responses to `.cache/adzuna/`).
-- `--answer TEXT`: Supply non-interactive clarification answers (repeatable, e.g. `--answer "Software Engineer" --answer "Austin, Texas"`). Omit to answer interactively. If the count differs from the clarifying questions asked, the CLI prints the questions and aborts before making any job-search call.
-- `--out PATH`: Write outputs into `PATH` instead of `outputs/<YYYYMMDD_HHMMSS>/` (git-ignored except `samples/`).
-- **Written files (all UTF-8 encoded with tracking query params stripped from posting URLs; console `stdout`/`stderr` also reconfigured to UTF-8 with replacement on Windows):**
-  - `brief.json`: Validated `MarketBrief` JSON (`model_dump_json(indent=2)`) including `stats`, `run_notes`, per-metric `evidence` posting IDs, and `evidence_appendix` (`id`, `title`, `company`, `url`).
-  - `brief.md`: Compact 1–2 page deterministically rendered Markdown brief with formatted display values (INR lakhs with bracketed full INR, integer percentages/days, original employer spellings, repeated skills + singleton collapse, no inline appendix table, and pointer to `evidence.md` plus Adzuna footer).
-  - `evidence.md`: Sidecar Markdown appendix containing the per-metric `evidence` ID lists and full `Posting Citations` table with sanitized URLs.
-  - `questions.md`: Written when clarification questions were asked during the run.
+**CLI Flags & Written Files:**
+- `--offline`: Force `FixtureProvider` (trimmed `tests/fixtures/` files; `0` Adzuna network/cache access; requires `GEMINI_API_KEY`).
+- `--jobs-mode {live,replay}`: Override `JOBS_MODE`.
+- `--answer TEXT`: Repeatable non-interactive clarification answer; aborts pre-search if the answer count mismatches intake questions.
+- `--out PATH`: Write outputs to `PATH` instead of `outputs/<YYYYMMDD_HHMMSS>/` (git-ignored except `samples/`).
+- Outputs (`brief.json`, `brief.md`, `evidence.md`, and optional `questions.md`) are UTF-8 encoded with tracking query parameters (`?utm_source=...`) stripped from posting URLs. On Windows `cp1252` terminals, `cli.py` reconfigures `stdout`/`stderr` to UTF-8 with `errors="replace"` so `₹` prints cleanly.
 
-### Lint & Tests (Offline by Default)
+### Offline Tests & Lint
 
 ```powershell
-.\.venv\Scripts\python.exe -m ruff check .
+# Default offline pytest suite (0 live API calls)
 .\.venv\Scripts\python.exe -m pytest -v
+
+# Linter
+.\.venv\Scripts\python.exe -m ruff check .
 ```
 
 ## Sample Outputs
 
-See [samples/README.md](samples/README.md) for committed end-to-end sample outputs:
-- [samples/run_clear/](samples/run_clear/) — `"Data Analyst, Bangalore"` (`in` replay, zero clarifying questions, `₹14.5 lakh` median INR pay, `SQL`/`Python` lead skills with thin-evidence note)
-- [samples/run_ambiguous/](samples/run_ambiguous/) — `"Engineer, Texas"` (`us` live HITL pause captured in [questions.md](samples/run_ambiguous/questions.md), `76` predicted salaries excluded, `USD 169,050` / displayed `USD 169,000` median pay)
+See [samples/README.md](samples/README.md) for committed sample outputs:
+- [samples/run_clear/](samples/run_clear/) — `"Data Analyst, Bangalore"` (`in` replay, `67` relevant of `131` analysed, `23` disclosed `₹7.5 lakh`–`₹15 lakh` / median `₹9.5 lakh`, lead skills `SQL`, `Python`, `Excel`, `Power BI`, `Hive`)
+- [samples/run_ambiguous/](samples/run_ambiguous/) — `"Engineer, Texas"` (`us` live capture at commit `6f72303` with HITL Q&A in [questions.md](samples/run_ambiguous/questions.md), `76` predicted salaries excluded, `USD 150,000`–`USD 188,000` / median `USD 169,000`)
+
+## Known Limitations
+
+- Extracted skills come from truncated ~500-character snippets (strict lower bound; `skills_top` capped at `Medium`).
+- LLM adjacent-title relevance filtering can vary slightly between runs on identical cached snippets.
+- Salary bands reflect only the disclosing minority (excluding `salary_is_predicted` and hourly/monthly leaks) and do not perform FX conversion across currencies.
+- Top-ranked search pages are not uniform random samples; Adzuna query match totals are source-reported upper bounds (not additive).
+- Hiring outlook reflects demand-side posting data only; `--jobs-mode replay` is approximate when query wording changes; `MemorySaver` resets on process restart. See [TRADEOFFS.md](TRADEOFFS.md) (`Known Limitations`) and [docs/WRITEUP.md](docs/WRITEUP.md).
 
 ## Project Documentation
 
+- [docs/WRITEUP.md](docs/WRITEUP.md) — 1-page architecture, HITL, failure modes, and next steps write-up
 - [ARCHITECTURE.md](ARCHITECTURE.md) — LangGraph design, state schema, routing, and layering
-- [TRADEOFFS.md](TRADEOFFS.md) — Numbered engineering decisions and known limitations
-- [SECURITY.md](SECURITY.md) — Secrets handling, prompt-injection posture, and quota protections
-- [TESTING.md](TESTING.md) — Offline unit/graph testing strategy and opt-in live tests
-- [CHANGELOG.md](CHANGELOG.md) — Phase-by-phase change history
+- [TRADEOFFS.md](TRADEOFFS.md) — Numbered engineering decisions (`T-01`–`T-51`) and Known Limitations
+- [SECURITY.md](SECURITY.md) — Secrets handling, prompt-injection isolation, UI security, and quota protections
+- [TESTING.md](TESTING.md) — Offline unit/graph testing strategy, Section 16 matrix, and opt-in live tests
+- [CHANGELOG.md](CHANGELOG.md) — Phase-by-phase and `v1.0.0` release history
 
 ## Attribution
 
-Job data from [Adzuna](https://www.adzuna.com).
+- Job data from [Adzuna](https://www.adzuna.com).
+- UI design language inspired by Supabase, via [awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (MIT License). Not affiliated with Supabase.

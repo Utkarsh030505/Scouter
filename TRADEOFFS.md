@@ -438,3 +438,61 @@ This log records significant architectural, operational, and scope decisions mad
 - **Why:** Live FX dependencies widen failure surfaces without clear benefit over local-currency transparency; out-of-the-box Windows CLI execution crashed on `₹` printing without `reconfigure`; and one live US sample proves end-to-end HITL + predicted-salary filtering (`76` excluded) within quota.
 - **Cost / risk:** Cross-currency requests report local pay with a documented note, and `"Engineer, Texas"` replay outputs shift when `fetch_agent` chooses new query strings.
 - **Revisit if:** Phase 6 UI adds multi-currency display preferences or full quota unlocks broader live caching.
+
+### T-47 · Thin Streamlit adapter (`app.py` + `ui_helpers.py`) with `st.cache_resource` and per-run reset
+- **Phase:** 6
+- **Status:** Implemented
+- **Decision:** Build `app.py` strictly as a ~160-line presentation adapter delegating pure table/chip/session helpers to `src/scout/ui_helpers.py` and graph orchestration to `scout.runner`. Cache the `StateGraph` + `MemorySaver` once with `@st.cache_resource`, add `reset_run_counters()` / `reset_run_state()` before each *new* run (while keeping state continuous across interrupt/resume), enforce session `APP_MAX_RUNS=5` and optional `APP_PASSCODE` in the sidebar, and wrap `LLMGateway._record_daily_call` with `_DAILY_COUNTER_LOCK`.
+- **Alternatives:** Rebuilding the entire graph on every Streamlit rerun (losing `MemorySaver` interrupt state) or putting table/formatting logic directly into `app.py`.
+- **Why:** Streamlit reruns the script on every interaction; `st.cache_resource` preserves `MemorySaver` threads across clarification submits, while resetting per-run LLM call counters and replay cache sets before fresh runs prevents run #2 from exhausting run #1's 20-call cap or replay cache.
+- **Cost / risk:** `MemorySaver` threads still vanish on server restart.
+- **Revisit if:** Multi-user persistent sessions are needed (`SqliteSaver` / `PostgresSaver`).
+
+### T-48 · Monochrome + single emerald CTA UI design (`config.toml` + static CSS + enum-only chips)
+- **Phase:** 6
+- **Status:** Implemented
+- **Decision:** Map `DESIGN-supabase.md` color, radius (`6px` buttons/inputs, `12px` cards), and font-weight (`400` body, `500` headings) tokens into `.streamlit/config.toml` plus static `assets/theme.css` (`max-width: 880px`, `.st-key-outlook_dark_card` `#1c1c1c` dark card, `#171717` text on `#3ecf8e` emerald primary CTA). Use the CSS stack fallback `Circular, "Helvetica Neue", Helvetica, Arial, sans-serif` (never downloading commercial `Circular`), omit marketing hero/pricing/mockup layouts, keep alerts neutral monochrome (since `DESIGN-supabase.md` restricts `accent-*` colors strictly to logos/charts), render confidence pills strictly via `confidence_chip_html()` fixed `"High" | "Medium" | "Low"` strings, and keep all LLM/posting text out of `unsafe_allow_html=True` (enforced by AST + WCAG AA contrast tests in `tests/unit/test_ui_helpers.py`).
+- **Alternatives:** Relying solely on Streamlit's default theme, downloading `Inter`/`Circular` webfonts externally, or formatting entire cards as HTML strings.
+- **Why:** Native Streamlit controls render primary buttons with white text (`#ffffff` on `#3ecf8e`, failing WCAG contrast and violating `DESIGN-supabase.md`), while keeping brief text outside `unsafe_allow_html` neutralizes XSS from untrusted posting titles/snippets.
+- **Cost / risk:** System sans fallback (`Helvetica Neue` / `Arial`) renders slightly differently across macOS vs Windows compared to `Circular`.
+- **Revisit if:** An open-source webfont (`Inter` WOFF2) is self-hosted later without external CDN calls.
+
+### T-49 · Reviewer-friendly repository defaults (`live`, `12` calls, `cap=0`) vs commented `STRICT PROFILE`
+- **Phase:** 6
+- **Status:** Implemented (supersedes pending-activation repo defaults in `T-03`, `T-13`, `T-21`)
+- **Decision:** Update `Settings` (`src/scout/config.py`) and `.env.example` repository defaults to `JOBS_MODE=live`, `MAX_API_CALLS_PER_RUN=12`, `API_CALLS_PER_ATTEMPT=4,3,3`, `ADZUNA_CALL_CAP=0` (uncapped; `AdzunaCallBudget` still increments `.cache/adzuna_calls.json`), and `ADZUNA_PROVIDER_RETRIES=2`, while documenting the 25-call `STRICT PROFILE` (`4`, `2,1,1`, `17`, `0`, `replay`) as a commented block in `.env.example` and in `README.md`.
+- **Alternatives:** Shipping pending-activation caps (`17` lifetime limit) as permanent open-source defaults in `.env.example`.
+- **Why:** A reviewer or user with a normal activated Adzuna key expects `cli.py` / `app.py` to fetch full multi-page live briefs (`up to 12 calls`) cleanly out of the box, while existing `.env` overrides can preserve strict testing limits locally.
+- **Cost / risk:** Clones that copy `.env.example` unchanged spend live Adzuna calls unless `--jobs-mode replay` or `--offline` is selected.
+- **Revisit if:** Demo environments default back to read-only cached replay.
+
+### T-50 · Phase 6 hardening & brief accuracy (`5xx` Gemini retries, uncapped `recency` count, sampling honesty)
+- **Phase:** 6
+- **Status:** Implemented (refines `T-31`, `T-37`, `T-45`)
+- **Decision:** Retry transient Gemini `5xx`/`503`/`UNAVAILABLE`/timeout errors up to `2` times with backoff + jitter (counted against `max_llm_calls_per_run`), record `"Some results were replayed from cache and may not match the requested location"` in `RunNotes` and CLI/UI warnings whenever approximate replay occurs, track uncapped `DemandStats.dated_count` so `recency` `postings_behind` reflects full dated postings (`67` or `92`) rather than the 50-ID `evidence["recency"]` cap, add `"c/c++": "C++"`, omit last-30d recency whenever `search_window_days <= 30`, require `"of the sampled postings"` framing + top-2 employer concentration share + weakest confidence in `Summary`, and add the pay-disclosure skew caveat + inline `(based on N postings, ...)` salary band notation.
+- **Alternatives:** Letting `evidence["recency"][:50]` silently truncate recency `postings_behind` to `50` and failing fast without retrying transient Gemini `503`s.
+- **Why:** Real `run_ambiguous` testing caught `50 postings behind` alongside `92` for `volume`/`employers`, and transient `GoogleAPIError` during replay verification showed brief-degrading sensitivity that 2 jittered retries absorb smoothly.
+- **Cost / risk:** Transient retries can use 2 extra calls from the per-run 20-call Gemini budget.
+- **Revisit if:** `max_llm_calls_per_run` needs headroom for deeper broadening chains.
+
+### T-51 · Explicit scope exclusions (second pause, persistent Store, external tracing, internal plans)
+- **Phase:** 6
+- **Status:** Descoped
+- **Decision:** Keep v1 focused on the validated clarity HITL pause: leave optional pre-search plan approval (`plan_search -> interrupt`), persistent cross-session `Store` memory, external observability SaaS (`LangSmith`), and public cloud deployment descoped. Keep internal specs (`*PROJECT_PLAN*.md`, `DESIGN-supabase.md`, `*.pdf`) excluded in `.gitignore`.
+- **Alternatives:** Building a second approval loop, configuring external tracing SDKs, or checking in reference design files.
+- **Why:** Structured `RunNotes`, `.cache/llm_calls.json`, and streamed `st.status` / CLI logs already deliver complete run traceability within quota without third-party dependencies or licensing ambiguity.
+- **Cost / risk:** Interrupted clarification threads do not persist across server restarts.
+- **Revisit if:** Post-`v1.0.0` production hosting is introduced.
+
+---
+
+## Known Limitations
+
+1. **Sample-dependent LLM relevance:** Classification of adjacent job titles relies on Gemini reading truncated snippets and varies slightly across runs even on identical cached inputs.
+2. **Snippet-only skill extraction (~500 chars):** Adzuna search descriptions truncate long listings, making skill counts strict lower bounds (all `skills_top` insights cap at `Medium` confidence and `LEAD_SKILL_MIN_POSTINGS=3` triggers explicit `"Thin evidence"` warnings when fewer than 3 skills qualify).
+3. **Disclosing-minority pay & no FX conversion:** Predicted salaries (`salary_is_predicted`) and sub-floor/Tukey-outlier values are excluded; compensation metrics come only from the disclosing minority of postings (which may skew toward larger employers) and stay in local market currency without live FX conversion.
+4. **Non-random top-ranked search pages & non-additive query counts:** Fetching 50-result search pages captures Adzuna's top relevance slice rather than a uniform random sample, and `total_matches_by_query` counts are source-reported upper bounds that cannot be summed or traced to posting IDs (insights citing them cap at `Medium`).
+5. **Demand-side-only outlook:** `HiringOutlook` reflects employer job postings without candidate supply, application volume, or recruiter-response telemetry.
+6. **Approximate offline replay:** When LLM search variants/locations diverge across runs, `--jobs-mode replay` falls back to distinct cached same-country/page files and flags `"Some results were replayed from cache and may not match the requested location"`.
+7. **Single-provider & single-model coupling:** Pipeline execution depends on Adzuna Search API schemas and `gemini-3.5-flash-lite` throttled at `GEMINI_MAX_RPM=12` (so parallel `Send` batches still serialize outbound calls at ~5s intervals).
+8. **Ephemeral `MemorySaver` state:** Interrupted clarification threads live in process memory cleanly during CLI runs and single-process Streamlit sessions, but reset when the Python process restarts; public deployment requires enabling `APP_PASSCODE` and conservative `APP_MAX_RUNS`.

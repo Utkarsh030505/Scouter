@@ -5,6 +5,7 @@ import json
 import logging
 import random
 import re
+import threading
 import time
 from collections.abc import Callable, Sequence
 from datetime import date
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 _RETRY_DELAY_RE = re.compile(r"retry(?:\s+in|\s+after)?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*s", re.I)
+_DAILY_COUNTER_LOCK = threading.Lock()
 _DAILY_QUOTA_MARKERS = (
     "perday",
     "per_day",
@@ -90,26 +92,27 @@ def _extract_retry_delay(exc: Exception) -> float | None:
 
 def _record_daily_call(cache_dir: Path, warn_at: int) -> int:
     """Persist daily Gemini call count in `.cache/llm_calls.json`, reset by date."""
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    counter_path = cache_dir / "llm_calls.json"
-    today = date.today().isoformat()
-    data = {"date": today, "count": 0}
-    if counter_path.exists():
-        try:
-            loaded = json.loads(counter_path.read_text(encoding="utf-8"))
-            if loaded.get("date") == today:
-                data["count"] = int(loaded.get("count", 0))
-        except (OSError, ValueError, TypeError):
-            pass
-    data["count"] += 1
-    counter_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    if data["count"] >= warn_at:
-        logger.warning(
-            "Daily Gemini call count reached %d (warning threshold %d).",
-            data["count"],
-            warn_at,
-        )
-    return data["count"]
+    with _DAILY_COUNTER_LOCK:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        counter_path = cache_dir / "llm_calls.json"
+        today = date.today().isoformat()
+        data = {"date": today, "count": 0}
+        if counter_path.exists():
+            try:
+                loaded = json.loads(counter_path.read_text(encoding="utf-8"))
+                if loaded.get("date") == today:
+                    data["count"] = int(loaded.get("count", 0))
+            except (OSError, ValueError, TypeError):
+                pass
+        data["count"] += 1
+        counter_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        if data["count"] >= warn_at:
+            logger.warning(
+                "Daily Gemini call count reached %d (warning threshold %d).",
+                data["count"],
+                warn_at,
+            )
+        return data["count"]
 
 
 class LLMGateway:

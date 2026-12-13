@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.0.0] — 2026-12-13 (Phase 6 — Hardening, Streamlit UI, Write-Up & Release)
+
+- **Hardening (`llm_gateway.py`, `cache.py`, `tools.py`, `execute_tool_calls.py`, `cli.py`, `config.py`, `.env.example`):**
+  - Retried transient Gemini `5xx`/`503`/`UNAVAILABLE`/timeout failures up to 2 times with exponential backoff and jitter (counted against `max_llm_calls_per_run` and protected by `_DAILY_COUNTER_LOCK` in `.cache/llm_calls.json`).
+  - Propagated approximate cache replay matches into `RunNotes` (`"Some results were replayed from cache and may not match the requested location"`) and prominent CLI/UI warnings.
+  - Updated repository defaults for normal reviewers (`JOBS_MODE=live`, `MAX_API_CALLS_PER_RUN=12`, `API_CALLS_PER_ATTEMPT=4,3,3`, `ADZUNA_CALL_CAP=0` uncapped with ongoing counter tracking, `ADZUNA_PROVIDER_RETRIES=2`), moved the 25-call cap settings to a commented `STRICT PROFILE` section in `.env.example`, and verified `.cache/` auto-creation on fresh clones.
+- **Brief & Analytics Polish (`demand.py`, `compute_stats.py`, `write_brief.py`, `render.py`, `formatting.py`, `prompts.py`, `skill_aliases.json`):**
+  - Fixed `recency` `postings_behind` (`DemandStats.dated_count`) so recency reflects the full dated sample rather than the 50-ID `evidence["recency"]` cap.
+  - Added `"c/c++": "C++"` skill alias, omitted last-30d recency whenever `search_window_days <= 30`, added inline `(based on N postings, <Confidence> confidence)` on `Target Salary Band` + pay-skew `Run Notes` caveat, enforced `"of the sampled postings"` framing + top-2 employer concentration share + weakest relevant confidence in `Summary`.
+  - Regenerated `samples/run_clear/` in replay mode (`0` live Adzuna calls) and deterministically updated `samples/run_ambiguous/brief.md` from its live commit `6f72303` JSON.
+- **Streamlit UI (`app.py`, `src/scout/ui_helpers.py`, `.streamlit/config.toml`, `assets/theme.css`):**
+  - Built thin (~160-line) Streamlit adapter with `@st.cache_resource` graph + `MemorySaver`, per-run budget/replay reset, session `thread_id` clarification form, `st.status` progress streaming, `APP_MAX_RUNS` / `APP_PASSCODE` sidebar controls, styled light cards + `#1c1c1c` dark `Hiring Outlook` card + single `#3ecf8e` CTA, strictly static/enum `unsafe_allow_html` guard (`tests/unit/test_ui_helpers.py`), and WCAG AA verified contrast.
+- **Docs, Write-Up & Release (`docs/WRITEUP.md`, `README.md`, `ARCHITECTURE.md`, `SECURITY.md`, `TESTING.md`, `TRADEOFFS.md`):**
+  - Added `docs/WRITEUP.md`, `TRADEOFFS.md` entries `T-47`–`T-51` + `Known Limitations`, git-ignored `DESIGN-supabase.md`, verified fresh-clone stranger install/offline test run, and tagged `v1.0.0`.
+
 ## Phase 5 — Edge Cases, Polish & Samples
 
 - **Display, prose, and Adzuna attribution polish (`formatting.py`, `write_brief.py`, `render.py`, `runner.py`):**

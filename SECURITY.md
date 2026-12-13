@@ -1,6 +1,6 @@
 # Security & Data Handling
 
-> **Status:** Phase 5 security posture (secrets protection, intake sanitization & length limits, prompt-injection isolation, URL tracking-query stripping, tool validation, key redaction, brief output grounding, quota controls, and Adzuna attribution terms).
+> **Status:** `v1.0.0` (Phase 6 security posture: secrets protection, intake sanitization & length limits, prompt-injection isolation, URL tracking-query stripping, static-only UI HTML allowlist, tool validation, key redaction, quota controls, and third-party license/ToS attribution).
 
 ## 1. Secrets Management
 
@@ -41,14 +41,20 @@ Job titles, company names, locations, and descriptions from Adzuna are untrusted
 
 ## 5. Call Counters, Cache Hygiene & Deployment Risks
 
-- Persisted call counters (`.cache/llm_calls.json` daily counter warning at `400`, `.cache/adzuna_calls.json` lifetime pending-activation cap `17`) and recorded Adzuna responses (`.cache/adzuna/`, always recorded on `--jobs-mode live` calls) live under `.cache/` (git-ignored). Generated run outputs (`outputs/`, except checked-in `samples/`) are also git-ignored.
+- **Streamlit UI HTML & session safeguards (`app.py` & `src/scout/ui_helpers.py`):**
+  - `unsafe_allow_html=True` is permitted ONLY for loading our static stylesheet (`assets/theme.css`) and returning hardcoded `<span class="scout-chip ...">` enum strings from `confidence_chip_html()` (`"High" | "Medium" | "Low"`). All LLM- and posting-derived strings render strictly via default safe `st.markdown(...)` / `st.caption(...)` (enforced via AST test in `tests/unit/test_ui_helpers.py`).
+  - `APP_MAX_RUNS` (default `5`) caps runs per browser session, and optional `APP_PASSCODE` enforces constant-time (`hmac.compare_digest`) access gating before graph execution.
+- Persisted call counters (`.cache/llm_calls.json` guarded by `_DAILY_COUNTER_LOCK`, warning at `400`; `.cache/adzuna_calls.json` supporting `ADZUNA_CALL_CAP=0` uncapped tracking or optional strict pending-activation cap `17`) and recorded Adzuna responses (`.cache/adzuna/`, always recorded on `--jobs-mode live` calls) live under `.cache/` (git-ignored). Generated run outputs (`outputs/`, except checked-in `samples/`) and internal docs (`*PROJECT_PLAN*.md`, `DESIGN-supabase.md`) are also git-ignored.
 - `FixtureProvider` serves only small, hand-trimmed sample files under `tests/fixtures/` with tracking query parameters (`adref`, signed `redirect_url`s) removed.
 - Dependencies are pinned in `pyproject.toml`.
-- **Deployment risk:** Exposing a UI publicly without authentication would let anonymous users exhaust daily Gemini (500 RPD) and Adzuna quotas; deployment remains out of scope for v1 and would require a per-session run cap and shared passcode/auth gate.
+- **Deployment risk:** Exposing the Streamlit UI publicly without enabling `APP_PASSCODE` and lowering `APP_MAX_RUNS` would allow anonymous users to consume shared daily Gemini and Adzuna quotas.
 
-## 6. Third-Party Data Attribution (Adzuna Terms)
+## 6. Third-Party Data & Design Attribution (Adzuna Terms & UI Design)
 
 - Per Adzuna developer terms (`developer.adzuna.com`), user-facing briefs and repository docs presenting Adzuna job data must credit Adzuna with a link back to `https://www.adzuna.com`:
-  - `brief.md` footer and `README.md`: `Job data from [Adzuna](https://www.adzuna.com)`
+  - `brief.md` footer, Streamlit `app.py` footer, and `README.md`: `Job data from [Adzuna](https://www.adzuna.com)`
   - Adzuna's additional `"Adzuna Jobsworth"` attribution requirement for predicted salaries is avoided because `salary_is_predicted=True` values are excluded from all compensation metrics.
   - Raw API JSON payloads cached in `.cache/adzuna/` stay untracked via `.gitignore` and are never committed or shipped in `samples/`.
+- UI design inspiration & license:
+  - `.streamlit/config.toml` and `assets/theme.css` draw monochrome palette, typography spacing, and card/button tokens inspired by Supabase via `VoltAgent/awesome-design-md` (published under the **MIT License**, `https://github.com/VoltAgent/awesome-design-md`).
+  - No Supabase logo, trademark, wordmark, or proprietary fonts (such as `Circular`) are bundled or rendered anywhere in `app.py`, `src/scout/ui_helpers.py`, `assets/theme.css`, or `.streamlit/config.toml` (enforced in `tests/unit/test_ui_helpers.py`), and `DESIGN-supabase.md` is git-ignored.
