@@ -15,6 +15,7 @@ outputs/
 
 # Python / tooling
 .venv/
+.agents/
 venv/
 __pycache__/
 *.py[cod]
