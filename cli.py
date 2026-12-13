@@ -12,6 +12,7 @@ from typing import Any
 from scout.agent.graph import GraphDeps, build_graph, make_checkpointer
 from scout.agent.nodes.execute_tool_calls import APPROXIMATE_REPLAY_NOTE
 from scout.config import JobsMode, get_settings
+from scout.domain.schemas import PlanDecision, PlanEdit
 from scout.infra.jobs.adzuna import AdzunaProvider
 from scout.infra.jobs.cache import AdzunaCallBudget, AdzunaDiskCache
 from scout.infra.jobs.fixture import FixtureProvider
@@ -72,6 +73,15 @@ def _print_node_progress(node_name: str, update: dict[str, Any]) -> None:
         variants = len(plan.title_variants) if plan else 0
         days = plan.max_days_old if plan else "?"
         print(f"  [plan_search] variants={variants} max_days_old={days}")
+    elif node_name == "review_plan":
+        if update.get("status") == "cancelled":
+            print("  [review_plan] cancelled by user")
+        elif update.get("plan_review_error"):
+            print(f"  [review_plan] invalid edit: {update['plan_review_error']}")
+        elif update.get("plan_edits_note"):
+            print(f"  [review_plan] {update['plan_edits_note']}")
+        else:
+            print("  [review_plan] approved")
     elif node_name == "fetch_agent":
         ai_msg = update.get("fetch_ai_message")
         calls = getattr(ai_msg, "tool_calls", None) or []
@@ -110,10 +120,15 @@ def _print_node_progress(node_name: str, update: dict[str, Any]) -> None:
         print(f"  [{node_name}]")
 
 
-def _print_summary(state: dict[str, Any], *, out_dir: Path, elapsed_s: float) -> None:
+def _print_summary(state: dict[str, Any], *, out_dir: Path | None, elapsed_s: float) -> None:
     brief = state.get("brief")
     print(f"\n=== Scout Brief Complete ({elapsed_s:.1f}s) ===")
     print(f"Status: {state.get('status', 'unknown')}")
+    if state.get("status") == "cancelled":
+        print("Search cancelled by user before fetching postings (0 API calls used; no brief).")
+        if out_dir is not None:
+            print(f"Outputs saved to: {out_dir}")
+        return
     if brief is not None:
         print(f"Target: {brief.role} — {brief.location}")
         print(f"Suggested Title: {brief.recommendations.suggested_title}")
@@ -179,8 +194,100 @@ def _prompt_clarify_interrupt(
     return answers
 
 
+def _prompt_plan_review_interrupt(
+    result: RunResult,
+    _pending_answers: list[str] | None = None,
+    *,
+    approve_plan: bool = False,
+) -> PlanDecision | dict[str, Any]:
+    payload = result.interrupt_payload or {}
+    plan_obj = payload.get("plan")
+    if hasattr(plan_obj, "model_dump"):
+        plan_data = plan_obj.model_dump()
+    elif isinstance(plan_obj, dict):
+        plan_data = dict(plan_obj)
+    else:
+        plan_data = {
+            "title_variants": [],
+            "location_query": "",
+            "max_days_old": 30,
+            "target_postings": 150,
+        }
+    estimate = payload.get("estimate") or {}
+    round_label = f" (round {result.round})" if result.round else ""
+    print(f"\nSearch Plan Review{round_label}:")
+    if payload.get("error"):
+        print(f"  Error: {payload['error']}")
+    print(f"  Title variants : {', '.join(plan_data.get('title_variants', []))}")
+    print(f"  Location query : {plan_data.get('location_query', '')}")
+    print(f"  Max days old   : {plan_data.get('max_days_old', 30)}")
+    print(f"  Target postings: {plan_data.get('target_postings', 150)}")
+    if plan_data.get("what_or") or plan_data.get("distance") is not None:
+        print(
+            f"  Read-only      : what_or={plan_data.get('what_or')}, "
+            f"distance={plan_data.get('distance')}"
+        )
+    print(
+        f"  Estimate       : {estimate.get('adzuna_calls', '?')} Adzuna call(s) "
+        f"(per-attempt cap: {estimate.get('call_cap', '?')})"
+    )
+
+    if approve_plan:
+        print("  Auto-approving search plan (--approve-plan).")
+        return PlanDecision(action="approve", plan=None)
+
+    choice = input("Choose [a]pprove / [e]dit / [c]ancel: ").strip().lower()
+    if choice in {"", "a", "approve"}:
+        return PlanDecision(action="approve", plan=None)
+    if choice in {"c", "cancel"}:
+        return PlanDecision(action="cancel", plan=None)
+    if choice in {"e", "edit"}:
+        cur_variants = ", ".join(plan_data.get("title_variants", []))
+        cur_loc = str(plan_data.get("location_query", ""))
+        cur_days = str(plan_data.get("max_days_old", 30))
+        cur_target = str(plan_data.get("target_postings", 150))
+
+        raw_variants = input(f"  Title variants (comma-separated) [{cur_variants}]: ").strip()
+        raw_loc = input(f"  Location query [{cur_loc}]: ").strip()
+        raw_days = input(f"  Max days old [{cur_days}]: ").strip()
+        raw_target = input(f"  Target postings [{cur_target}]: ").strip()
+
+        variants = (
+            [v.strip() for v in raw_variants.split(",") if v.strip()]
+            if raw_variants
+            else list(plan_data.get("title_variants", []))
+        )
+        loc = raw_loc or cur_loc
+        days_str = raw_days or cur_days
+        target_str = raw_target or cur_target
+        try:
+            days_val = int(days_str)
+            target_val = int(target_str)
+        except ValueError:
+            return {
+                "action": "edit",
+                "plan": {
+                    "title_variants": variants,
+                    "location_query": loc,
+                    "max_days_old": days_str,
+                    "target_postings": target_str,
+                },
+            }
+        return PlanDecision(
+            action="edit",
+            plan=PlanEdit(
+                title_variants=variants,
+                location_query=loc,
+                max_days_old=days_val,
+                target_postings=target_val,
+            ),
+        )
+    return {"action": choice}
+
+
 CLI_INTERRUPT_HANDLERS = {
     DEFAULT_INTERRUPT_KIND: _prompt_clarify_interrupt,
+    "plan_review": _prompt_plan_review_interrupt,
 }
 
 
@@ -223,6 +330,17 @@ def main(argv: list[str] | None = None) -> int:
             "--answer 'Software Engineer' --answer 'Austin, Texas')."
         ),
     )
+    parser.add_argument(
+        "--review-plan",
+        action="store_true",
+        default=None,
+        help="Pause after plan_search to approve, edit, or cancel the search plan.",
+    )
+    parser.add_argument(
+        "--approve-plan",
+        action="store_true",
+        help="Automatically approve the search plan when a plan_review pause occurs.",
+    )
     args = parser.parse_args(argv)
 
     raw_request = args.request
@@ -260,6 +378,7 @@ def main(argv: list[str] | None = None) -> int:
         result = start_run(
             graph,
             raw_request,
+            review_plan=args.review_plan,
             on_node_update=_print_node_progress,
             max_concurrency=max_concurrency,
         )
@@ -274,7 +393,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 1
             try:
-                resume_value = handler(result, pending_answers)
+                if kind == "plan_review":
+                    resume_value = handler(
+                        result,
+                        pending_answers,
+                        approve_plan=bool(args.approve_plan),
+                    )
+                else:
+                    resume_value = handler(result, pending_answers)
             except _CliInterruptAbort as exc:
                 return exc.code
             result = resume_run(
@@ -288,7 +414,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    out_dir = write_brief_outputs(result.state, args.out)
+    out_dir: Path | None = None
+    if result.state.get("status") != "cancelled" or result.state.get("qa_history"):
+        out_dir = write_brief_outputs(result.state, args.out)
     elapsed_s = time.perf_counter() - started
     _print_summary(result.state, out_dir=out_dir, elapsed_s=elapsed_s)
     if gateway is not None:

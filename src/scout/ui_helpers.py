@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hmac
 import re
+import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,14 @@ from scout.domain.formatting import (
     is_tautological_30d,
     sanitize_url,
 )
-from scout.domain.schemas import ConfidenceLevel, Insight, MarketBrief
+from scout.domain.schemas import (
+    ConfidenceLevel,
+    Insight,
+    MarketBrief,
+    PlanDecision,
+    PlanEdit,
+    SearchPlan,
+)
 from scout.infra.jobs.adzuna import AdzunaProvider
 from scout.infra.jobs.cache import AdzunaCallBudget, AdzunaDiskCache
 from scout.infra.llm_gateway import LLMGateway
@@ -137,10 +145,39 @@ class ScoutUIResources:
     """Cached graph and collaborator bundle held once per Streamlit runtime."""
 
     settings: Settings
-    gateway: LLMGateway
-    provider: AdzunaProvider
-    call_budget: AdzunaCallBudget
+    gateway: Any
+    provider: Any
+    call_budget: Any
     graph: Any
+    active_threads: set[str] = field(default_factory=set)
+    _thread_lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+
+
+def acquire_thread_flight(resources: ScoutUIResources, thread_id: str | None) -> bool:
+    """Claim the process-level in-flight lock for `thread_id` (False if already running)."""
+    if not thread_id:
+        return False
+    with resources._thread_lock:
+        if thread_id in resources.active_threads:
+            return False
+        resources.active_threads.add(thread_id)
+        return True
+
+
+def release_thread_flight(resources: ScoutUIResources, thread_id: str | None) -> None:
+    """Release the process-level in-flight lock for `thread_id`."""
+    if not thread_id:
+        return
+    with resources._thread_lock:
+        resources.active_threads.discard(thread_id)
+
+
+def is_thread_in_flight(resources: ScoutUIResources, thread_id: str | None) -> bool:
+    """Return True if `thread_id` is actively executing in the current server process."""
+    if not thread_id:
+        return False
+    with resources._thread_lock:
+        return thread_id in resources.active_threads
 
 
 def build_ui_resources() -> ScoutUIResources:
@@ -210,6 +247,14 @@ def format_node_status(node_name: str, update: dict[str, Any]) -> str:
         plan = update.get("plan")
         variants = len(plan.title_variants) if plan else 0
         return f"Search plan: {variants} title variant(s)"
+    if node_name == "review_plan":
+        if update.get("status") == "cancelled":
+            return "Plan review: cancelled by user"
+        if update.get("plan_review_error"):
+            return f"Plan review: re-prompting ({update['plan_review_error']})"
+        if update.get("plan_edits_note"):
+            return f"Plan review: {update['plan_edits_note']}"
+        return "Plan review: search plan approved"
     if node_name == "fetch_agent":
         ai_msg = update.get("fetch_ai_message")
         calls = len(getattr(ai_msg, "tool_calls", None) or [])
@@ -334,7 +379,12 @@ def extract_clarify_round_cap_note(state: dict[str, Any]) -> tuple[str | None, l
         if not assumptions:
             assumptions = list(brief.run_notes.assumptions)
     cap_note = next(
-        (note for note in notes if "clarification round limit" in note.lower()),
+        (
+            note
+            for note in notes
+            if "clarification round limit" in note.lower()
+            or "plan review error limit" in note.lower()
+        ),
         None,
     )
     return cap_note, assumptions
@@ -376,3 +426,70 @@ def format_friendly_error(error: str | Exception | None) -> str:
     if len(cleaned) > 240:
         cleaned = cleaned[:237].rstrip() + "..."
     return f"Run could not complete cleanly: {cleaned}"
+
+
+def parse_title_variants_csv(raw_text: str) -> list[str]:
+    """Split comma-separated title variant text cleanly into stripped strings."""
+    return [part.strip() for part in raw_text.split(",") if part.strip()]
+
+
+def _coerce_search_plan(raw_plan: SearchPlan | dict[str, Any]) -> SearchPlan:
+    if isinstance(raw_plan, SearchPlan):
+        return raw_plan
+    return SearchPlan.model_validate(raw_plan)
+
+
+def summarize_plan_changes(
+    original: SearchPlan | dict[str, Any],
+    *,
+    title_variants_text: str,
+    location_query: str,
+    max_days_old: int,
+    target_postings: int,
+) -> list[str]:
+    """Return human-readable summary lines describing pending edits against `original`."""
+    plan = _coerce_search_plan(original)
+    edited_variants = parse_title_variants_csv(title_variants_text)
+    edited_location = location_query.strip()
+    changes: list[str] = []
+    if edited_variants != plan.title_variants:
+        changes.append(f"Title variants: {plan.title_variants} -> {edited_variants}")
+    if edited_location != plan.location_query:
+        changes.append(f"Location query: {plan.location_query!r} -> {edited_location!r}")
+    if int(max_days_old) != plan.max_days_old:
+        changes.append(f"Max days old: {plan.max_days_old} -> {int(max_days_old)}")
+    if int(target_postings) != plan.target_postings:
+        changes.append(f"Target postings: {plan.target_postings} -> {int(target_postings)}")
+    return changes
+
+
+def build_plan_decision_from_inputs(
+    original: SearchPlan | dict[str, Any],
+    *,
+    action: str,
+    title_variants_text: str,
+    location_query: str,
+    max_days_old: int,
+    target_postings: int,
+) -> PlanDecision:
+    """Build a typed `PlanDecision` from UI/form values (`approve`, `edit`, or `cancel`)."""
+    if action == "cancel":
+        return PlanDecision(action="cancel", plan=None)
+    changes = summarize_plan_changes(
+        original,
+        title_variants_text=title_variants_text,
+        location_query=location_query,
+        max_days_old=max_days_old,
+        target_postings=target_postings,
+    )
+    if not changes:
+        return PlanDecision(action="approve", plan=None)
+    return PlanDecision(
+        action="edit",
+        plan=PlanEdit(
+            title_variants=parse_title_variants_csv(title_variants_text),
+            location_query=location_query.strip(),
+            max_days_old=int(max_days_old),
+            target_postings=int(target_postings),
+        ),
+    )

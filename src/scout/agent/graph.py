@@ -21,8 +21,15 @@ from scout.agent.nodes.insufficient import insufficient
 from scout.agent.nodes.intake import make_intake_node
 from scout.agent.nodes.plan_batches import make_plan_batches_node
 from scout.agent.nodes.plan_search import make_plan_search_node
+from scout.agent.nodes.review_plan import make_review_plan_node
 from scout.agent.nodes.write_brief import make_write_brief_node
-from scout.agent.routing import route_after_assess, route_after_intake, route_batches
+from scout.agent.routing import (
+    route_after_assess,
+    route_after_intake,
+    route_after_plan,
+    route_after_plan_review,
+    route_batches,
+)
 from scout.agent.state import ScoutState
 from scout.config import Settings
 from scout.infra.jobs.base import JobsProvider
@@ -53,6 +60,8 @@ def make_checkpointer() -> MemorySaver:
             ("scout.domain.schemas", "Insight"),
             ("scout.domain.schemas", "MarketBrief"),
             ("scout.domain.schemas", "MarketStats"),
+            ("scout.domain.schemas", "PlanDecision"),
+            ("scout.domain.schemas", "PlanEdit"),
             ("scout.domain.schemas", "Posting"),
             ("scout.domain.schemas", "PostingAnalysis"),
             ("scout.domain.schemas", "QAPair"),
@@ -82,6 +91,7 @@ def build_graph(
     builder.add_node("intake", make_intake_node(deps.llm_gateway, deps.settings))
     builder.add_node("clarify", clarify)
     builder.add_node("plan_search", make_plan_search_node(deps.llm_gateway, deps.settings))
+    builder.add_node("review_plan", make_review_plan_node(deps.settings))
     builder.add_node(
         "fetch_agent",
         make_fetch_agent_node(deps.llm_gateway, provider, deps.settings),
@@ -109,7 +119,25 @@ def build_graph(
         },
     )
     builder.add_edge("clarify", "intake")
-    builder.add_edge("plan_search", "fetch_agent")
+    builder.add_conditional_edges(
+        "plan_search",
+        route_after_plan,
+        {
+            "review_plan": "review_plan",
+            "fetch_agent": "fetch_agent",
+        },
+    )
+    builder.add_conditional_edges(
+        "review_plan",
+        partial(
+            route_after_plan_review, max_plan_review_rounds=deps.settings.max_plan_review_rounds
+        ),
+        {
+            "review_plan": "review_plan",
+            "fetch_agent": "fetch_agent",
+            "end": END,
+        },
+    )
     builder.add_edge("fetch_agent", "execute_tool_calls")
     builder.add_edge("execute_tool_calls", "assess")
     builder.add_conditional_edges(

@@ -9,7 +9,7 @@ from typing import Any
 import streamlit as st
 
 from scout.agent.nodes.execute_tool_calls import APPROXIMATE_REPLAY_NOTE
-from scout.domain.schemas import MarketBrief
+from scout.domain.schemas import MarketBrief, SearchPlan
 from scout.runner import (
     DEFAULT_INTERRUPT_KIND,
     ThreadInspection,
@@ -19,7 +19,9 @@ from scout.runner import (
 )
 from scout.ui_helpers import (
     ScoutUIResources,
+    acquire_thread_flight,
     build_metrics_tables,
+    build_plan_decision_from_inputs,
     build_ui_resources,
     confidence_chip_html,
     extract_clarify_round_cap_note,
@@ -30,9 +32,12 @@ from scout.ui_helpers import (
     format_salary_recommendation,
     format_sample_basis,
     get_ui_resource_factory,
+    is_thread_in_flight,
     load_theme_css,
     normalize_thread_id_param,
     prepare_download_payloads,
+    release_thread_flight,
+    summarize_plan_changes,
     verify_passcode,
 )
 
@@ -63,12 +68,14 @@ def _sync_thread_id() -> str | None:
     return active
 
 
-def _execute_start(res: ScoutUIResources, raw_request: str) -> None:
+def _execute_start(
+    res: ScoutUIResources, raw_request: str, *, review_plan: bool | None = None
+) -> None:
     """Start a fresh graph run guarded against duplicate submissions."""
-    if st.session_state.get("is_running"):
+    tid = str(uuid.uuid4())
+    if st.session_state.get("is_running") or not acquire_thread_flight(res, tid):
         return
     st.session_state["is_running"] = True
-    tid = str(uuid.uuid4())
     st.session_state["thread_id"] = tid
     st.query_params["thread_id"] = tid
     st.session_state["fallback_error"] = None
@@ -88,11 +95,12 @@ def _execute_start(res: ScoutUIResources, raw_request: str) -> None:
                 res.graph,
                 raw_request,
                 thread_id=tid,
+                review_plan=review_plan,
                 on_node_update=_on_update,
                 max_concurrency=res.settings.analyse_max_concurrency,
             )
             status_box.update(
-                label="Clarification needed" if outcome.interrupted else "Analysis complete",
+                label="Input needed" if outcome.interrupted else "Analysis complete",
                 state="complete",
                 expanded=False,
             )
@@ -100,12 +108,13 @@ def _execute_start(res: ScoutUIResources, raw_request: str) -> None:
             st.session_state["fallback_error"] = (tid, format_friendly_error(exc))
             status_box.update(label="Run stopped", state="error", expanded=True)
         finally:
+            release_thread_flight(res, tid)
             st.session_state["is_running"] = False
 
 
 def _execute_resume(res: ScoutUIResources, thread_id: str, resume_value: Any) -> None:
-    """Resume a paused graph thread guarded against duplicate submissions."""
-    if st.session_state.get("is_running"):
+    """Resume a paused graph thread guarded against process-wide duplicate submissions."""
+    if st.session_state.get("is_running") or not acquire_thread_flight(res, thread_id):
         return
     st.session_state["is_running"] = True
     st.session_state["thread_id"] = thread_id
@@ -134,6 +143,7 @@ def _execute_resume(res: ScoutUIResources, thread_id: str, resume_value: Any) ->
             st.session_state["fallback_error"] = (thread_id, format_friendly_error(exc))
             status_box.update(label="Run stopped", state="error", expanded=True)
         finally:
+            release_thread_flight(res, thread_id)
             st.session_state["is_running"] = False
 
 
@@ -161,8 +171,119 @@ def _render_clarify_interrupt(res: ScoutUIResources, inspection: ThreadInspectio
             st.rerun()
 
 
+def _render_plan_review_interrupt(res: ScoutUIResources, inspection: ThreadInspection) -> None:
+    """Render the editable search-plan review panel for `kind='plan_review'` interrupts."""
+    payload = inspection.interrupt_payload or {}
+    raw_plan = payload.get("plan")
+    plan = (
+        raw_plan
+        if isinstance(raw_plan, SearchPlan)
+        else SearchPlan.model_validate(raw_plan or {"title_variants": [""], "location_query": ""})
+    )
+    estimate = payload.get("estimate") or {}
+    round_num = inspection.round or payload.get("round") or 1
+    err_msg = payload.get("error")
+    in_flight = bool(st.session_state.get("is_running")) or is_thread_in_flight(
+        res, inspection.thread_id
+    )
+
+    with st.container(border=True, key="plan_review_card"):
+        st.markdown(f"### Review Search Plan (Round {round_num})")
+        st.caption(
+            f"Estimated Adzuna calls: {estimate.get('adzuna_calls', '?')} "
+            f"(per-attempt cap: {estimate.get('call_cap', '?')})"
+        )
+        if plan.what_or or plan.distance is not None:
+            st.caption(f"Read-only filters: what_or={plan.what_or}, distance={plan.distance}")
+        if err_msg:
+            st.error(str(err_msg))
+
+        key_prefix = f"{inspection.thread_id}_{round_num}"
+        variants_str = st.text_input(
+            "Title variants (comma-separated, max 4)",
+            value=", ".join(plan.title_variants),
+            key=f"plan_variants_{key_prefix}",
+        )
+        location_val = st.text_input(
+            "Location query",
+            value=plan.location_query,
+            key=f"plan_location_{key_prefix}",
+        )
+        col_days, col_target = st.columns(2)
+        with col_days:
+            days_val = int(
+                st.number_input(
+                    "Max days old (1–365)",
+                    value=int(plan.max_days_old),
+                    step=1,
+                    key=f"plan_days_{key_prefix}",
+                )
+            )
+        with col_target:
+            target_val = int(
+                st.number_input(
+                    "Target postings (min 10)",
+                    value=int(plan.target_postings),
+                    step=10,
+                    key=f"plan_target_{key_prefix}",
+                )
+            )
+
+        diff_lines = summarize_plan_changes(
+            plan,
+            title_variants_text=variants_str,
+            location_query=location_val,
+            max_days_old=days_val,
+            target_postings=target_val,
+        )
+        if diff_lines:
+            st.info("Planned changes:\n" + "\n".join(f"- {line}" for line in diff_lines))
+        else:
+            st.caption("No changes — will fetch using the generated plan above.")
+
+        c_approve, c_cancel = st.columns(2)
+        with c_approve:
+            approve_clicked = st.button(
+                "Approve and fetch",
+                type="primary",
+                disabled=in_flight,
+                key=f"approve_plan_{key_prefix}",
+            )
+        with c_cancel:
+            cancel_clicked = st.button(
+                "Cancel run",
+                type="secondary",
+                disabled=in_flight,
+                key=f"cancel_plan_{key_prefix}",
+            )
+
+        if approve_clicked:
+            decision = build_plan_decision_from_inputs(
+                plan,
+                action="approve",
+                title_variants_text=variants_str,
+                location_query=location_val,
+                max_days_old=days_val,
+                target_postings=target_val,
+            )
+            _execute_resume(res, inspection.thread_id, decision)
+            st.rerun()
+        elif cancel_clicked:
+            decision = build_plan_decision_from_inputs(
+                plan,
+                action="cancel",
+                title_variants_text=variants_str,
+                location_query=location_val,
+                max_days_old=days_val,
+                target_postings=target_val,
+            )
+            _execute_resume(res, inspection.thread_id, decision)
+            st.rerun()
+
+
 UI_INTERRUPT_HANDLERS: dict[str, Callable[[ScoutUIResources, ThreadInspection], None]] = {
     DEFAULT_INTERRUPT_KIND: _render_clarify_interrupt,
+    "plan_review": _render_plan_review_interrupt,
 }
 
 
@@ -228,7 +349,19 @@ def _render_brief_cards(brief: MarketBrief) -> None:
 
 
 def _render_completed_state(state: dict[str, Any]) -> None:
-    """Render round-cap notes, replay notice, brief cards, downloads, and expanders."""
+    """Render round-cap notes, cancelled state, replay notice, brief cards, and downloads."""
+    if state.get("status") == "cancelled":
+        st.markdown("## Search Cancelled")
+        st.info(
+            "Run cancelled by user during plan review before fetching job postings "
+            "(0 Adzuna API calls used; no brief was generated)."
+        )
+        notes = list(state.get("run_notes") or [])
+        if notes:
+            with st.expander("Run Notes"):
+                st.markdown("\n".join(f"- {note}" for note in notes))
+        return
+
     cap_note, assumptions = extract_clarify_round_cap_note(state)
     if cap_note:
         note_parts = [cap_note]
@@ -303,19 +436,26 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
         return
 
     active_thread_id = _sync_thread_id()
+    is_running = bool(st.session_state.get("is_running")) or is_thread_in_flight(
+        res, active_thread_id
+    )
     inspection = inspect_thread(
         res.graph,
         active_thread_id,
-        is_running=bool(st.session_state.get("is_running")),
+        is_running=is_running,
     )
     is_awaiting_input = inspection.phase in {"awaiting_clarification", "awaiting_plan_review"}
     limit_reached = int(st.session_state["run_count"]) >= cfg.app_max_runs
-    is_running = bool(st.session_state.get("is_running"))
 
     with st.form("scout_request_form"):
         raw_request = st.text_input(
             "Role and location",
             placeholder="e.g. Data Analyst, Bangalore or Engineer, Texas",
+        )
+        review_plan_enabled = st.checkbox(
+            "Review search plan before fetching",
+            value=bool(cfg.review_plan),
+            key="review_plan_checkbox",
         )
         submitted = st.form_submit_button(
             "Run analysis",
@@ -328,7 +468,7 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
         elif limit_reached:
             st.warning("Session run limit reached.")
         else:
-            _execute_start(res, raw_request.strip())
+            _execute_start(res, raw_request.strip(), review_plan=review_plan_enabled)
             st.rerun()
 
     fallback_error = st.session_state.get("fallback_error")

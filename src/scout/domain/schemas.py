@@ -61,6 +61,22 @@ class SearchPlan(BaseModel):
     distance: int | None = None
 
 
+class PlanEdit(BaseModel):
+    """User-editable subset of SearchPlan fields during optional plan review."""
+
+    title_variants: list[str]
+    location_query: str
+    max_days_old: int = 30
+    target_postings: int = 150
+
+
+class PlanDecision(BaseModel):
+    """Typed resume decision returned from the `review_plan` interrupt."""
+
+    action: Literal["approve", "edit", "cancel"]
+    plan: PlanEdit | None = None
+
+
 class Posting(BaseModel):
     """Normalized job posting from a JobsProvider."""
 

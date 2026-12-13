@@ -40,9 +40,12 @@ from scout.runner import (
 )
 from scout.ui_helpers import (
     ScoutUIResources,
+    acquire_thread_flight,
     extract_clarify_round_cap_note,
     format_friendly_error,
+    is_thread_in_flight,
     normalize_thread_id_param,
+    release_thread_flight,
     set_ui_resource_factory,
 )
 
@@ -204,7 +207,7 @@ class _UiFakeGateway:
                 title_variants=["Software Engineer"],
                 location_query="Austin, Texas",
                 max_days_old=30,
-                target_postings=50,
+                target_postings=150,
             )
 
         if schema is BatchAnalysisResponse:
@@ -681,3 +684,105 @@ def test_apptest_passcode_max_runs_and_double_submit_guard() -> None:
     passcode_input.set_value("secret-42").run()
     assert not any("passcode" in w.value.lower() for w in at_auth.warning)
     assert any(b.label == "Run analysis" and not b.disabled for b in at_auth.button)
+
+
+def test_process_level_thread_flight_lock_and_refresh_during_resume() -> None:
+    res, _ = _build_fake_ui_resources()
+    # Unit lock semantics: exclusive per thread_id, non-blocking across distinct threads.
+    assert acquire_thread_flight(res, "thread-a") is True
+    assert acquire_thread_flight(res, "thread-a") is False
+    assert is_thread_in_flight(res, "thread-a") is True
+    assert acquire_thread_flight(res, "thread-b") is True
+    release_thread_flight(res, "thread-a")
+    release_thread_flight(res, "thread-b")
+    assert is_thread_in_flight(res, "thread-a") is False
+
+    # Browser refresh while a resume on `tid` is actively executing in the server process.
+    set_ui_resource_factory(lambda: res)
+    at1 = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at1.run()
+    at1.text_input[0].set_value("Engineer, Texas")
+    at1.button[0].click().run()
+    tid = at1.query_params["thread_id"]
+    assert "Clarify Search Target (Round 1)" in "\n".join(m.value for m in at1.markdown)
+
+    # Simulate an in-flight resume in process-level ScoutUIResources during page reload.
+    assert acquire_thread_flight(res, tid) is True
+    try:
+        at_refresh = AppTest.from_file(_APP_PATH, default_timeout=30)
+        at_refresh.query_params["thread_id"] = tid
+        at_refresh.run()
+        assert not at_refresh.exception
+        assert any("currently running" in msg.value.lower() for msg in at_refresh.info)
+        assert not any(b.label == "Continue analysis" for b in at_refresh.button)
+        assert next(b for b in at_refresh.button if b.label == "Run analysis").disabled
+    finally:
+        release_thread_flight(res, tid)
+
+    # Once released, another refresh cleanly recovers the still-pending clarify form.
+    at_after = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at_after.query_params["thread_id"] = tid
+    at_after.run()
+    assert "Clarify Search Target (Round 1)" in "\n".join(m.value for m in at_after.markdown)
+
+
+def test_apptest_plan_review_form_edit_invalid_approve_and_cancel() -> None:
+    # 1. Opt in via checkbox -> pause at plan review -> invalid edit -> Round 2 -> edit & approve
+    res_edit, _ = _build_fake_ui_resources()
+    set_ui_resource_factory(lambda: res_edit)
+
+    at = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at.run()
+    review_cb = next(cb for cb in at.checkbox if "review search plan" in cb.label.lower())
+    assert review_cb.value is False
+    review_cb.check()
+    at.text_input[0].set_value("Software Engineer, Austin")
+    next(b for b in at.button if b.label == "Run analysis").click().run()
+    assert not at.exception
+    assert "Review Search Plan (Round 1)" in "\n".join(m.value for m in at.markdown)
+    assert any(b.label == "Approve and fetch" and b.proto.type == "primary" for b in at.button)
+    assert any(b.label == "Cancel run" and b.proto.type == "secondary" for b in at.button)
+    assert any(b.label == "Run analysis" and b.proto.type == "secondary" for b in at.button)
+
+    # Invalid edit (days = 0) re-pauses via router loop cleanly with error message on Round 2
+    days_input = next(ni for ni in at.number_input if "max days old" in ni.label.lower())
+    days_input.set_value(0).run()
+    next(b for b in at.button if b.label == "Approve and fetch").click().run()
+    assert not at.exception
+    assert "Review Search Plan (Round 2)" in "\n".join(m.value for m in at.markdown)
+    assert any("between 1 and 365" in e.value.lower() for e in at.error)
+
+    # Now enter valid lower target_postings=80 -> live diff shows before submitting!
+    target_input = next(ni for ni in at.number_input if "target postings" in ni.label.lower())
+    target_input.set_value(80).run()
+    assert any("150 -> 80" in info.value for info in at.info)
+
+    next(b for b in at.button if b.label == "Approve and fetch").click().run()
+    assert not at.exception
+    assert any("Status: ok" in c.value for c in at.caption)
+    tid = at.query_params["thread_id"]
+    insp = inspect_thread(res_edit.graph, tid)
+    edit_assumptions = [
+        a for a in insp.state["brief"].run_notes.assumptions if "Search plan edited by user" in a
+    ]
+    assert len(edit_assumptions) == 1
+    assert "150 -> 80" in edit_assumptions[0]
+
+    # 2. Plan review cancel flow -> status='cancelled', 0 fetch calls, no brief
+    scout_app.clear_ui_cache()
+    prov_cancel = _UiFakeJobsProvider()
+    res_cancel, _ = _build_fake_ui_resources(provider=prov_cancel)
+    set_ui_resource_factory(lambda: res_cancel)
+
+    at_c = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at_c.run()
+    next(cb for cb in at_c.checkbox if "review search plan" in cb.label.lower()).check()
+    at_c.text_input[0].set_value("Software Engineer, Austin")
+    next(b for b in at_c.button if b.label == "Run analysis").click().run()
+    assert "Review Search Plan (Round 1)" in "\n".join(m.value for m in at_c.markdown)
+
+    next(b for b in at_c.button if b.label == "Cancel run").click().run()
+    assert not at_c.exception
+    assert any("cancelled by user" in info.value.lower() for info in at_c.info)
+    assert len(at_c.download_button) == 0
+    assert prov_cancel.calls == []

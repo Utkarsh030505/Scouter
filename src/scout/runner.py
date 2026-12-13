@@ -230,17 +230,21 @@ def start_run(
     raw_request: str,
     *,
     thread_id: str | None = None,
+    review_plan: bool | None = None,
     on_node_update: NodeUpdateCallback | None = None,
     max_concurrency: int | None = None,
 ) -> RunResult:
     """Start a new hiring brief run and return either an interrupt or final state."""
     tid = thread_id or str(uuid.uuid4())
     config = _build_config(tid, max_concurrency)
-    initial_state = {
+    initial_state: dict[str, Any] = {
         "raw_request": raw_request,
         "clarify_rounds": 0,
         "qa_history": [],
         "assumptions": [],
+        "plan_review_rounds": 0,
+        "plan_review_error": None,
+        "plan_edits_note": None,
         "fetch_attempts": 0,
         "api_calls_used": 0,
         "raw_fetched_count": 0,
@@ -251,6 +255,8 @@ def start_run(
         "batch_results": [],
         "run_notes": [],
     }
+    if review_plan is not None:
+        initial_state["review_plan"] = bool(review_plan)
     if on_node_update is not None:
         return _run_with_stream(
             graph,
@@ -266,12 +272,12 @@ def start_run(
 def resume_run(
     graph: Any,
     thread_id: str,
-    answers: list[str],
+    answers: Any,
     *,
     on_node_update: NodeUpdateCallback | None = None,
     max_concurrency: int | None = None,
 ) -> RunResult:
-    """Resume a paused run on the same thread_id with user answers."""
+    """Resume a paused run on the same thread_id with answers or a plan decision."""
     config = _build_config(thread_id, max_concurrency)
     cmd = Command(resume=answers)
     if on_node_update is not None:
