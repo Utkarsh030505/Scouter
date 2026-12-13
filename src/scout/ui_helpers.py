@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hmac
+import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -183,8 +185,10 @@ def verify_passcode(settings: Settings, entered: str) -> bool:
     return hmac.compare_digest(entered, secret)
 
 
-def format_adzuna_quota_text(call_budget: AdzunaCallBudget) -> str:
+def format_adzuna_quota_text(call_budget: AdzunaCallBudget | None) -> str:
     """Return human-readable Adzuna call usage string without exposing keys."""
+    if call_budget is None:
+        return "0 used (no budget tracker)"
     used = call_budget.used()
     remaining = call_budget.remaining()
     if remaining is None:
@@ -292,3 +296,83 @@ def format_run_notes_markdown(brief: MarketBrief) -> str:
         lines.append("- **Processing Notes:**")
         lines.extend(f"  - {item}" for item in notes_unique)
     return "\n".join(lines)
+
+
+_THREAD_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_UI_RESOURCE_FACTORY: Callable[[], ScoutUIResources] | None = None
+
+
+def set_ui_resource_factory(factory: Callable[[], ScoutUIResources] | None) -> None:
+    """Register or clear the optional UI resource factory seam for offline tests."""
+    global _UI_RESOURCE_FACTORY
+    _UI_RESOURCE_FACTORY = factory
+
+
+def get_ui_resource_factory() -> Callable[[], ScoutUIResources] | None:
+    """Return the registered UI resource factory seam, if any."""
+    return _UI_RESOURCE_FACTORY
+
+
+def normalize_thread_id_param(raw_value: Any) -> str | None:
+    """Validate and normalize a compact `thread_id` from query params or session state."""
+    candidate = raw_value[0] if isinstance(raw_value, list) and raw_value else raw_value
+    if not isinstance(candidate, str):
+        return None
+    cleaned = candidate.strip()
+    if not _THREAD_ID_RE.fullmatch(cleaned):
+        return None
+    return cleaned
+
+
+def extract_clarify_round_cap_note(state: dict[str, Any]) -> tuple[str | None, list[str]]:
+    """Return `(round_cap_note, assumptions)` when the clarification round limit was hit."""
+    brief = state.get("brief")
+    notes: list[str] = [str(n) for n in (state.get("run_notes") or [])]
+    assumptions: list[str] = [str(a) for a in (state.get("assumptions") or [])]
+    if isinstance(brief, MarketBrief):
+        notes.extend(brief.run_notes.notes)
+        if not assumptions:
+            assumptions = list(brief.run_notes.assumptions)
+    cap_note = next(
+        (note for note in notes if "clarification round limit" in note.lower()),
+        None,
+    )
+    return cap_note, assumptions
+
+
+def format_friendly_error(error: str | Exception | None) -> str:
+    """Map raw graph/provider/LLM errors to a safe, readable UI message."""
+    raw = str(error or "").strip()
+    exc_type = type(error).__name__ if isinstance(error, BaseException) else ""
+    lowered = f"{exc_type} {raw}".lower()
+    if "budgetexceeded" in lowered or "budget" in lowered or "quota" in lowered or "429" in lowered:
+        return (
+            "LLM call budget or daily quota was reached before completing the analysis. "
+            "Please wait for quota reset or raise the configured budget before retrying."
+        )
+    if (
+        "llmunavailable" in lowered
+        or "temporarily unavailable" in lowered
+        or "503" in lowered
+        or "timeout" in lowered
+    ):
+        return (
+            "The language model service is temporarily unavailable or timed out. "
+            "Please try running your request again in a moment."
+        )
+    if "llmoutputerror" in lowered or "invalid structured output" in lowered:
+        return (
+            "The language model returned invalid structured output after repair retries. "
+            "Please try running your request again."
+        )
+    if "adzuna" in lowered or "job search" in lowered or "jobs provider" in lowered:
+        return (
+            "The job data provider failed during search. "
+            "Please verify your mode/cache settings and try again."
+        )
+    if not raw:
+        return "An unexpected error occurred during execution. Please try starting a new search."
+    cleaned = raw.splitlines()[0].strip().strip("\"'")
+    if len(cleaned) > 240:
+        cleaned = cleaned[:237].rstrip() + "..."
+    return f"Run could not complete cleanly: {cleaned}"

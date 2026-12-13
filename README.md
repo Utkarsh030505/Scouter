@@ -47,11 +47,11 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-The UI caches the compiled `StateGraph` + `MemorySaver` via `st.cache_resource`, preserves a per-session `thread_id` across clarifying pauses, streams node updates via `st.status`, renders styled summary/insight/dark-outlook/metric cards, shows `Run Notes & Caveats` and `evidence.md` in expanders, and provides `brief.md` / `brief.json` downloads.
+The UI caches the compiled `StateGraph` + `MemorySaver` via `st.cache_resource`, derives screen phase directly from checkpointer snapshots (`inspect_thread`), persists `thread_id` in `st.query_params` so refreshing the browser tab resumes the active run within the same server session, dispatches interrupts by `kind`, streams node updates via `st.status`, renders styled summary/insight/dark-outlook/metric cards, shows `Run Notes & Caveats` and `evidence.md` in expanders, and provides `brief.md` / `brief.json` downloads.
 
-| Clarification Form (HITL Pause) | Replay Brief View (`Data Analyst, Bangalore`) |
-| --- | --- |
-| ![Clarification pause UI](docs/images/ui_clarify.png) | ![Brief cards UI](docs/images/ui_brief_bangalore.png) |
+| Clarification Form (HITL Pause) | Resumed Replay Brief (`Engineer, Texas` -> `Austin, Texas`) | Clear Replay Brief (`Data Analyst, Bangalore`) |
+| --- | --- | --- |
+| ![Clarification pause UI](docs/images/ui_clarify.png) | ![Resumed brief UI](docs/images/ui_resumed_brief.png) | ![Brief cards UI](docs/images/ui_brief_bangalore.png) |
 
 ### CLI (`cli.py`)
 
@@ -85,8 +85,9 @@ The UI caches the compiled `StateGraph` + `MemorySaver` via `st.cache_resource`,
 # Default offline pytest suite (0 live API calls)
 .\.venv\Scripts\python.exe -m pytest -v
 
-# Linter
+# Linter & formatting check
 .\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m ruff format --check .
 ```
 
 ## Sample Outputs

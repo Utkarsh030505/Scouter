@@ -486,6 +486,28 @@ This log records significant architectural, operational, and scope decisions mad
 
 ---
 
+### Feature/B1-B3 Phase A — Checkpointer-Driven Web UI Clarification Resume
+
+#### T-52 — Derive UI phase strictly from LangGraph checkpointer (`inspect_thread`) instead of session flags
+- **Choice:** `runner.inspect_thread(graph, thread_id)` inspects `graph.get_state(config)` (`snapshot.next`, `snapshot.interrupts` / `task.interrupts`, `task.error`, and `snapshot.values`) to derive `phase` (`idle`, `awaiting_clarification`, `awaiting_plan_review`, `running`, `done`, `error`). `app.py` renders exclusively from this snapshot rather than tracking `last_result` or completion booleans in `st.session_state`.
+- **Alternatives:** Keeping `last_result` in `st.session_state` (drifts on browser reload and fails to reflect pending interrupts across tabs or crashes).
+- **Reversibility:** High; isolated in `src/scout/runner.py` (`ThreadInspection`, `inspect_thread`).
+
+#### T-53 — Interrupt `kind` payload tag and thin per-kind dispatcher registries
+- **Choice:** `clarify` emits `{"kind": "clarify", "questions": ..., "round": ...}` while `parse_interrupt_payload` defaults payloads missing `"kind"` to `"clarify"` for backward compatibility. Both `app.py` (`UI_INTERRUPT_HANDLERS`) and `cli.py` (`CLI_INTERRUPT_HANDLERS`) dispatch pauses by `kind` through a small registry.
+- **Alternatives:** Switching on `next_nodes` strings or inline `if/elif` trees directly inside UI/CLI loops (tightly couples pause rendering and forces touching clarify code when adding new pause types).
+- **Reversibility:** High; new interrupt kinds register a handler key without editing existing handlers.
+
+#### T-54 — Persist `thread_id` in `st.query_params` alongside `st.session_state`
+- **Choice:** Sync the active `thread_id` (UUID string) into `st.query_params["thread_id"]` (validated on read via `normalize_thread_id_param`) so refreshing the browser tab within the same running server process re-attaches cleanly to the paused or completed `MemorySaver` thread; unknown or post-restart thread IDs degrade cleanly to `idle`.
+- **Alternatives:** Keeping `thread_id` only in `st.session_state` (every F5 refresh loses an in-progress clarification session) or switching to a database checkpointer (`SqliteSaver` / Postgres) now.
+- **Reversibility:** High; a 1-function helper (`_sync_thread_id`) and query-param validator.
+
+#### T-55 — Offline Streamlit `AppTest` resource factory + global cache clearing seam
+- **Choice:** Expose `set_ui_resource_factory` / `get_ui_resource_factory` in `src/scout/ui_helpers.py` plus `clear_ui_cache()` (`_get_resources.clear()` + `st.cache_resource.clear()`) and optional `main(resource_factory=...)` in `app.py`, allowing `AppTest.from_file` tests to inject fake gateways and synthetic providers cleanly across Streamlit's separate script namespace without monkeypatching private functions.
+- **Alternatives:** Patching internal module attributes via `monkeypatch` (fragile and fails across `AppTest.from_file`, which compiles `app.py` under `__main__` with a distinct cached function object).
+- **Reversibility:** High; zero production impact when no test factory is registered.
+
 ## Known Limitations
 
 1. **Sample-dependent LLM relevance:** Classification of adjacent job titles relies on Gemini reading truncated snippets and varies slightly across runs even on identical cached inputs.

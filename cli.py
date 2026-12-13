@@ -16,7 +16,13 @@ from scout.infra.jobs.adzuna import AdzunaProvider
 from scout.infra.jobs.cache import AdzunaCallBudget, AdzunaDiskCache
 from scout.infra.jobs.fixture import FixtureProvider
 from scout.infra.llm_gateway import BudgetExceeded, LLMGateway, LLMOutputError, LLMUnavailable
-from scout.runner import resume_run, start_run, write_brief_outputs
+from scout.runner import (
+    DEFAULT_INTERRUPT_KIND,
+    RunResult,
+    resume_run,
+    start_run,
+    write_brief_outputs,
+)
 
 
 def _build_default_graph(*, offline: bool, jobs_mode: JobsMode | None = None):
@@ -135,6 +141,49 @@ def _configure_console_encoding() -> None:
                 pass
 
 
+class _CliInterruptAbort(Exception):
+    """Signals an intentional CLI abort from an interrupt handler."""
+
+    def __init__(self, code: int) -> None:
+        super().__init__(str(code))
+        self.code = code
+
+
+def _prompt_clarify_interrupt(
+    result: RunResult,
+    pending_answers: list[str] | None,
+) -> list[str]:
+    round_label = f" (round {result.round})" if result.round else ""
+    print(f"\nClarifying questions{round_label}:")
+    if pending_answers is not None:
+        for idx, question in enumerate(result.questions, 1):
+            print(f"  {idx}. {question}")
+        if len(pending_answers) != len(result.questions):
+            print(
+                f"Error: expected {len(result.questions)} answer(s) for clarifying "
+                f"questions{round_label}, got {len(pending_answers)} via --answer. "
+                "Aborting before any job-search API call.",
+                file=sys.stderr,
+            )
+            raise _CliInterruptAbort(1)
+        answers = list(pending_answers)
+        pending_answers.clear()
+        for idx, ans in enumerate(answers, 1):
+            print(f"  Answer {idx}: {ans}")
+        return answers
+
+    answers: list[str] = []
+    for idx, question in enumerate(result.questions, 1):
+        print(f"  {idx}. {question}")
+        answers.append(input(f"  Answer {idx}: ").strip())
+    return answers
+
+
+CLI_INTERRUPT_HANDLERS = {
+    DEFAULT_INTERRUPT_KIND: _prompt_clarify_interrupt,
+}
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_console_encoding()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
@@ -216,32 +265,22 @@ def main(argv: list[str] | None = None) -> int:
         )
         pending_answers = list(args.answers) if args.answers is not None else None
         while result.interrupted:
-            round_label = f" (round {result.round})" if result.round else ""
-            print(f"\nClarifying questions{round_label}:")
-            if pending_answers is not None:
-                for idx, question in enumerate(result.questions, 1):
-                    print(f"  {idx}. {question}")
-                if len(pending_answers) != len(result.questions):
-                    print(
-                        f"Error: expected {len(result.questions)} answer(s) for clarifying "
-                        f"questions{round_label}, got {len(pending_answers)} via --answer. "
-                        "Aborting before any job-search API call.",
-                        file=sys.stderr,
-                    )
-                    return 1
-                answers = list(pending_answers)
-                pending_answers = []
-                for idx, ans in enumerate(answers, 1):
-                    print(f"  Answer {idx}: {ans}")
-            else:
-                answers = []
-                for idx, question in enumerate(result.questions, 1):
-                    print(f"  {idx}. {question}")
-                    answers.append(input(f"  Answer {idx}: ").strip())
+            kind = result.interrupt_kind or DEFAULT_INTERRUPT_KIND
+            handler = CLI_INTERRUPT_HANDLERS.get(kind)
+            if handler is None:
+                print(
+                    f"Error: unsupported interrupt kind {kind!r}.",
+                    file=sys.stderr,
+                )
+                return 1
+            try:
+                resume_value = handler(result, pending_answers)
+            except _CliInterruptAbort as exc:
+                return exc.code
             result = resume_run(
                 graph,
                 result.thread_id,
-                answers,
+                resume_value,
                 on_node_update=_print_node_progress,
                 max_concurrency=max_concurrency,
             )

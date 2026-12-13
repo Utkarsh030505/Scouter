@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased] — Phase A (B1: End-to-End Web UI Clarification Resume)
+
+- **Checkpointer-driven UI state (`runner.py`, `ui_helpers.py`, `app.py`):**
+  - Added `ThreadInspection` and `inspect_thread(graph, thread_id)` to derive UI phase (`idle`, `awaiting_clarification`, `awaiting_plan_review`, `running`, `done`, `error`) strictly from `graph.get_state(config)` snapshots rather than parallel `session_state` flags.
+  - Added compact `thread_id` persistence in `st.query_params` (`normalize_thread_id_param`) so refreshing a browser tab in the same server process recovers pending clarification forms or completed briefs, while gating snapshot access behind `APP_PASSCODE` when configured.
+  - Added in-flight submission lock (`is_running`), friendly error translation (`format_friendly_error` covering `BudgetExceeded`, `LLMUnavailable`, `LLMOutputError`, and job-provider failures), visible clarification round-cap/assumptions warnings (`extract_clarify_round_cap_note`), and preserved `"Continue analysis"` as the sole emerald CTA on clarify screens.
+- **Interrupt dispatcher registries (`clarify.py`, `runner.py`, `app.py`, `cli.py`):**
+  - Emitted `{"kind": "clarify", ...}` from `clarify`, normalized legacy payloads without `"kind"` to `"clarify"` via `parse_interrupt_payload`, and routed pauses through `UI_INTERRUPT_HANDLERS` and `CLI_INTERRUPT_HANDLERS`.
+- **Offline `AppTest` suite & manual evidence (`tests/unit/test_app_hitl.py`, `docs/images/ui_resumed_brief.png`):**
+  - Added `set_ui_resource_factory` + `clear_ui_cache()` (`st.cache_resource.clear()`) test seam and 10 offline unit + Streamlit `AppTest` tests (pause/resume brief, round-cap warning, rerun zero-reinvoke, browser refresh recovery, friendly error paths, `APP_MAX_RUNS` / `APP_PASSCODE` / lock guards).
+  - Verified full `"Engineer, Texas"` -> browser reload -> clarify resume -> `"Software Engineer — Austin, Texas"` run in `replay` mode (`0` live Adzuna calls; counter `8/17`).
+
 ## [1.0.0] — 2026-12-13 (Phase 6 — Hardening, Streamlit UI, Write-Up & Release)
 
 - **Hardening (`llm_gateway.py`, `cache.py`, `tools.py`, `execute_tool_calls.py`, `cli.py`, `config.py`, `.env.example`):**

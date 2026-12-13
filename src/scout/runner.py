@@ -18,6 +18,10 @@ from scout.render import render_evidence_markdown
 NodeUpdateCallback = Callable[[str, dict[str, Any]], None]
 
 
+DEFAULT_INTERRUPT_KIND = "clarify"
+UiPhase = str
+
+
 @dataclass(frozen=True)
 class RunResult:
     """Normalized outcome of starting or resuming a graph thread."""
@@ -26,7 +30,140 @@ class RunResult:
     interrupted: bool
     questions: list[str] = field(default_factory=list)
     round: int | None = None
+    interrupt_kind: str | None = None
+    interrupt_payload: dict[str, Any] | None = None
     state: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ThreadInspection:
+    """Checkpointer-derived runtime state for a graph thread."""
+
+    thread_id: str
+    phase: UiPhase
+    next_nodes: tuple[str, ...] = ()
+    interrupt_kind: str | None = None
+    interrupt_payload: dict[str, Any] | None = None
+    questions: list[str] = field(default_factory=list)
+    round: int | None = None
+    error_message: str | None = None
+    state: dict[str, Any] = field(default_factory=dict)
+
+
+def parse_interrupt_payload(raw_interrupt: Any) -> tuple[str, dict[str, Any]]:
+    """Normalize a LangGraph interrupt object/value into `(kind, payload_dict)`."""
+    payload = getattr(raw_interrupt, "value", raw_interrupt)
+    if isinstance(payload, dict):
+        raw_kind = payload.get("kind")
+        kind = (
+            str(raw_kind).strip()
+            if isinstance(raw_kind, str) and raw_kind.strip()
+            else DEFAULT_INTERRUPT_KIND
+        )
+        normalized = dict(payload)
+        normalized.setdefault("kind", kind)
+        return kind, normalized
+    return DEFAULT_INTERRUPT_KIND, {
+        "kind": DEFAULT_INTERRUPT_KIND,
+        "questions": [str(payload)],
+        "round": None,
+    }
+
+
+def _extract_snapshot_interrupts(snapshot: Any) -> list[Any]:
+    """Read pending interrupt objects from a LangGraph StateSnapshot."""
+    top_level = getattr(snapshot, "interrupts", None)
+    if top_level:
+        return list(top_level)
+    extracted: list[Any] = []
+    for task in getattr(snapshot, "tasks", None) or ():
+        task_interrupts = getattr(task, "interrupts", None) or ()
+        extracted.extend(task_interrupts)
+    return extracted
+
+
+def _extract_snapshot_task_errors(snapshot: Any) -> list[str]:
+    """Read recorded task errors from a LangGraph StateSnapshot."""
+    errors: list[str] = []
+    for task in getattr(snapshot, "tasks", None) or ():
+        err = getattr(task, "error", None)
+        if err:
+            errors.append(str(err))
+    return errors
+
+
+def inspect_thread(
+    graph: Any,
+    thread_id: str | None,
+    *,
+    is_running: bool = False,
+) -> ThreadInspection:
+    """Derive UI phase and pending interrupt payload strictly from `graph.get_state(config)`."""
+    if not thread_id or not str(thread_id).strip():
+        return ThreadInspection(thread_id="", phase="idle")
+    tid = str(thread_id).strip()
+    snapshot = graph.get_state(_build_config(tid, None))
+    values = dict(getattr(snapshot, "values", None) or {})
+    next_nodes = tuple(str(node) for node in (getattr(snapshot, "next", None) or ()))
+    interrupts = _extract_snapshot_interrupts(snapshot)
+    task_errors = _extract_snapshot_task_errors(snapshot)
+
+    if is_running:
+        return ThreadInspection(
+            thread_id=tid,
+            phase="running",
+            next_nodes=next_nodes,
+            state=values,
+        )
+
+    if task_errors or values.get("status") == "error" or values.get("error"):
+        err_msg = task_errors[0] if task_errors else str(values.get("error") or "Run failed.")
+        return ThreadInspection(
+            thread_id=tid,
+            phase="error",
+            next_nodes=next_nodes,
+            error_message=err_msg,
+            state=values,
+        )
+
+    if interrupts:
+        kind, payload = parse_interrupt_payload(interrupts[0])
+        questions = [str(q) for q in payload.get("questions", [])]
+        raw_round = payload.get("round")
+        round_num = int(raw_round) if isinstance(raw_round, int) else None
+        phase = (
+            "awaiting_plan_review"
+            if kind == "plan_review" or "review_plan" in next_nodes
+            else "awaiting_clarification"
+        )
+        return ThreadInspection(
+            thread_id=tid,
+            phase=phase,
+            next_nodes=next_nodes,
+            interrupt_kind=kind,
+            interrupt_payload=payload,
+            questions=questions,
+            round=round_num,
+            state=values,
+        )
+
+    if next_nodes:
+        return ThreadInspection(
+            thread_id=tid,
+            phase="running",
+            next_nodes=next_nodes,
+            state=values,
+        )
+
+    if values:
+        return ThreadInspection(
+            thread_id=tid,
+            phase="done",
+            next_nodes=next_nodes,
+            state=values,
+        )
+
+    return ThreadInspection(thread_id=tid, phase="idle")
 
 
 def _build_config(thread_id: str, max_concurrency: int | None) -> dict[str, Any]:
@@ -37,19 +174,16 @@ def _build_config(thread_id: str, max_concurrency: int | None) -> dict[str, Any]
 
 
 def _interrupt_to_run_result(thread_id: str, interrupts: Any, state: dict[str, Any]) -> RunResult:
-    first = interrupts[0]
-    payload = getattr(first, "value", first)
-    if isinstance(payload, dict):
-        questions = [str(q) for q in payload.get("questions", [])]
-        round_num = payload.get("round")
-    else:
-        questions = [str(payload)]
-        round_num = None
+    kind, payload = parse_interrupt_payload(interrupts[0])
+    questions = [str(q) for q in payload.get("questions", [])]
+    round_num = payload.get("round")
     return RunResult(
         thread_id=thread_id,
         interrupted=True,
         questions=questions,
         round=int(round_num) if isinstance(round_num, int) else None,
+        interrupt_kind=kind,
+        interrupt_payload=payload,
         state=state,
     )
 

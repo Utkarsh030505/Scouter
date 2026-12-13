@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** `v1.0.0` (Phase 6 complete: CLI + thin Streamlit UI `app.py`, transient Gemini retry hardening, uncapped reviewer defaults vs strict profile, P2 brief polish, and full docs/write-up).
+> **Status:** `v1.0.0` + `feature/b1-b3` Phase A (B1 complete: checkpointer-driven UI phase derivation via `inspect_thread`, `kind`-based interrupt dispatcher registries in UI & CLI, query-param `thread_id` reload recovery, and `AppTest` resource factory seam).
 
 ## Layering
 
@@ -9,8 +9,8 @@ Dependencies point strictly inward:
 - `src/scout/domain/`: Pydantic v2 schemas (`HiringRequest`, `IntakeResult`, `QAPair`, `SearchPlan`, `Posting`, `PostingAnalysis`, `BatchAnalysis`, `MarketStats`, `BriefDraft`, `InsightDraft`, `MarketBrief`, `Insight`, `SalaryBand`, `Recommendations`, `HiringOutlook`, `RunNotes`, `EvidencePosting`, `TitleCount`) and pure deterministic analytics (`domain/formatting.py`, `domain/analytics/`: `demand.py`, `salary.py`, `skills.py`, `confidence.py`, `skill_aliases.json`) — zero I/O and zero LangGraph imports.
 - `src/scout/infra/`: Configuration (`config.py`), `LLMGateway` (`structured`, `tool_call`), and `JobsProvider` implementations (`AdzunaProvider`, `FixtureProvider`, `AdzunaDiskCache`, `AdzunaCallBudget`).
 - `src/scout/agent/`: LangGraph `StateGraph` (`graph.py`), `ScoutState` + `merge_dedupe` + `merge_dicts` (`state.py`), prompts (`prompts.py`), `@tool search_jobs` (`tools.py`), pure routing (`routing.py`), and node modules (`nodes/`).
-- `src/scout/render.py`, `src/scout/runner.py` & `src/scout/ui_helpers.py`: Deterministic Markdown renderers (`brief.md`, `evidence.md`), thread/output orchestration, and pure UI card/table/fixed-chip helpers.
-- Adapters (`cli.py` and `app.py` with `.streamlit/config.toml` + `assets/theme.css`): Presentation only; delegates execution to `scout.runner`.
+- `src/scout/render.py`, `src/scout/runner.py` & `src/scout/ui_helpers.py`: Deterministic Markdown renderers (`brief.md`, `evidence.md`), thread/checkpointer orchestration (`start_run`, `resume_run`, `inspect_thread`, `parse_interrupt_payload`, `write_brief_outputs`), and pure UI card/table/fixed-chip/error/factory helpers (`set_ui_resource_factory`, `normalize_thread_id_param`, `format_friendly_error`).
+- Adapters (`cli.py` and `app.py` with `.streamlit/config.toml` + `assets/theme.css`): Presentation only; delegates execution and thread inspection to `scout.runner` and dispatches pauses through `kind`-keyed interrupt registries (`CLI_INTERRUPT_HANDLERS`, `UI_INTERRUPT_HANDLERS`).
 
 ## Final Graph Diagram
 
@@ -72,7 +72,7 @@ flowchart TD
 | Node | Type | Responsibility |
 |---|---|---|
 | `intake` | LLM (`structured(IntakeResult)`) | Strips control chars, truncates >500 chars with a run note, wraps input in `<user_request>` delimiters, routes unresolved locations through `clarify`, flags explicitly unsupported ISO countries directly to `insufficient`, and enforces round-cap assumptions. |
-| `clarify` | `interrupt()`, no LLM | Zero side effects before `interrupt()`; records `QAPair`s and increments `clarify_rounds` on resume. |
+| `clarify` | `interrupt()`, no LLM | Zero side effects before `interrupt({"kind": "clarify", ...})`; records `QAPair`s and increments `clarify_rounds` on resume (`parse_interrupt_payload` defaults legacy payloads without `kind` to `"clarify"`). |
 | `plan_search` | LLM (`structured(SearchPlan)`) | Generates `<= 4` title variants, `location_query`, `max_days_old`, `target_postings`. |
 | `fetch_agent` | LLM (`tool_call([search_jobs])`) | Single tool-calling turn bounded by `API_CALLS_PER_ATTEMPT`; deterministic fallback on empty tool calls. |
 | `execute_tool_calls` | Python | Enforces attempt allotment, invokes `search_jobs` (`content_and_artifact`), merges postings via `merge_dedupe` and match totals via `total_matches_by_query`, and records `"Some results were replayed from cache and may not match the requested location"` when approximate replay occurs. |
