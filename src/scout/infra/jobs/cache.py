@@ -19,15 +19,19 @@ def request_params_hash(params: dict[str, Any]) -> str:
 
 
 class AdzunaCallBudget:
-    """Persistent counter enforcing ADZUNA_CALL_CAP across runs."""
+    """Persistent counter optionally enforcing ADZUNA_CALL_CAP (0 = uncapped)."""
 
     def __init__(self, cache_dir: Path, cap: int) -> None:
         self._counter_path = cache_dir / "adzuna_calls.json"
-        self._cap = cap
+        self._cap = max(0, int(cap))
 
     @property
     def cap(self) -> int:
         return self._cap
+
+    @property
+    def is_capped(self) -> bool:
+        return self._cap > 0
 
     def used(self) -> int:
         if not self._counter_path.exists():
@@ -35,24 +39,28 @@ class AdzunaCallBudget:
         data = json.loads(self._counter_path.read_text(encoding="utf-8"))
         return int(data.get("live_calls_used", 0))
 
-    def remaining(self) -> int:
+    def remaining(self) -> int | None:
+        if not self.is_capped:
+            return None
         return max(0, self._cap - self.used())
 
     def ensure_available(self) -> None:
-        if self.used() >= self._cap:
+        if self.is_capped and self.used() >= self._cap:
             raise RuntimeError(
                 f"Adzuna live call cap reached ({self.used()}/{self._cap}); "
                 "use JOBS_MODE=replay or Fixtures."
             )
 
-    def record_call(self) -> int:
-        """Increment persisted counter and return remaining calls before cap."""
+    def record_call(self) -> int | None:
+        """Increment persisted counter and return remaining calls before cap (None if uncapped)."""
         self._counter_path.parent.mkdir(parents=True, exist_ok=True)
         new_used = self.used() + 1
         self._counter_path.write_text(
             json.dumps({"live_calls_used": new_used, "cap": self._cap}, indent=2),
             encoding="utf-8",
         )
+        if not self.is_capped:
+            return None
         return max(0, self._cap - new_used)
 
 

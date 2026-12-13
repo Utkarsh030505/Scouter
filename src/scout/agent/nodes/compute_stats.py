@@ -101,11 +101,17 @@ def make_compute_stats_node(settings: Settings):
         low_b = settings.confidence_low_below
         high_m = settings.confidence_high_min
         n_relevant = demand_stats.relevant_count
-        n_dated = len(demand_ev["recency"])
+        # Use uncapped dated_count so recency sample size reflects all relevant dated postings,
+        # never the 50-ID evidence cap.
+        n_dated = (
+            demand_stats.dated_count
+            if demand_stats.dated_count is not None and demand_stats.dated_count > 0
+            else n_relevant
+        )
 
         # n_behind definitions:
         # - volume & employers: relevant postings
-        # - recency, pay_disclosure: base relevant/dated sample size
+        # - recency, pay_disclosure: full dated/relevant sample size (not capped at 50)
         # - salary_range: disclosed postings
         # - skills_top: refined per skills_named in write_brief (fallback: base)
         postings_behind: dict[MetricKey, int] = {

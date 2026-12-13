@@ -166,6 +166,10 @@ class AdzunaProvider:
         self._transport = transport
         self._served_cache_paths: set[Path] = set()
 
+    def reset_run_state(self) -> None:
+        """Clear per-run served cache tracking before a fresh run in a cached provider."""
+        self._served_cache_paths.clear()
+
     def search(
         self,
         *,
@@ -241,8 +245,15 @@ class AdzunaProvider:
 
         if self._budget is not None:
             remaining = self._budget.record_call()
-            logger.info("Adzuna live call recorded; remaining before cap: %d", remaining)
-            print(f"Adzuna live calls remaining before cap: {remaining}")
+            if remaining is None:
+                logger.info(
+                    "Adzuna live call recorded; total used: %d (no cap)",
+                    self._budget.used(),
+                )
+                print(f"Adzuna live calls used: {self._budget.used()} (no cap)")
+            else:
+                logger.info("Adzuna live call recorded; remaining before cap: %d", remaining)
+                print(f"Adzuna live calls remaining before cap: {remaining}")
 
         if self._cache is not None:
             saved_path = self._cache.save(cache_key_params, payload)

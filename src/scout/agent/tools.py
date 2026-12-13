@@ -26,6 +26,7 @@ class ToolRuntimeContext:
     distance: int | None = None
     run_notes: list[str] = field(default_factory=list)
     total_matches_by_query: dict[str, int] = field(default_factory=dict)
+    used_approximate_replay: bool = False
 
 
 def make_search_jobs_tool(provider: JobsProvider, context: ToolRuntimeContext):
@@ -117,10 +118,13 @@ def make_search_jobs_tool(provider: JobsProvider, context: ToolRuntimeContext):
             f"(of {result.count} total), {new_after_dedupe} new after dedupe"
         ]
         if context.call_budget is not None:
-            parts.append(
-                f"live calls remaining: {context.call_budget.remaining()}/{context.call_budget.cap}"
-            )
+            remaining = context.call_budget.remaining()
+            if remaining is None:
+                parts.append(f"live calls used: {context.call_budget.used()} (no cap)")
+            else:
+                parts.append(f"live calls remaining: {remaining}/{context.call_budget.cap}")
         if result.approximate_cache_match:
+            context.used_approximate_replay = True
             parts.append("replayed from cache (approximate match)")
         elif result.replayed_from_cache:
             parts.append("replayed from cache")

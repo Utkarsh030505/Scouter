@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, TypeVar
 
+import httpx
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -47,6 +48,29 @@ class LLMUnavailable(RuntimeError):
 def _is_rate_limit_error(exc: Exception) -> bool:
     text = f"{type(exc).__name__}: {exc}".lower()
     return "429" in text or "resourceexhausted" in text or "rate limit" in text or "quota" in text
+
+
+def _is_transient_server_or_timeout_error(exc: Exception) -> bool:
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException, httpx.TransportError)):
+        return True
+    text = f"{type(exc).__name__}: {exc}".lower()
+    markers = (
+        "500",
+        "502",
+        "503",
+        "504",
+        "unavailable",
+        "serviceunavailable",
+        "service unavailable",
+        "deadlineexceeded",
+        "deadline exceeded",
+        "timeout",
+        "timed out",
+        "internal server error",
+        "bad gateway",
+        "gateway timeout",
+    )
+    return any(marker in text for marker in markers)
 
 
 def _is_daily_quota_exhausted(exc: Exception) -> bool:
@@ -121,6 +145,11 @@ class LLMGateway:
     def repair_retries(self) -> int:
         return self._repair_retries
 
+    def reset_run_counters(self) -> None:
+        """Reset per-run call and repair counters before starting a new cached graph run."""
+        self._calls_used = 0
+        self._repair_retries = 0
+
     def _default_model_builder(
         self, thinking: ThinkingLevel, rate_limiter: InMemoryRateLimiter
     ) -> ChatGoogleGenerativeAI:
@@ -156,11 +185,14 @@ class LLMGateway:
                 self._settings.gemini_daily_warn_threshold,
             )
 
-    def _invoke_with_429_retries(
+    def _invoke_with_retries(
         self, runnable: Any, messages: Sequence[BaseMessage], *, label: str
     ) -> Any:
         max_429_retries = 3
-        for attempt in range(max_429_retries + 1):
+        max_transient_retries = 2
+        retries_429 = 0
+        retries_transient = 0
+        while True:
             self._consume_budget()
             logger.info(
                 "LLM call %d/%d target=%s",
@@ -173,22 +205,49 @@ class LLMGateway:
             except BudgetExceeded:
                 raise
             except Exception as exc:
-                if not _is_rate_limit_error(exc):
-                    raise LLMUnavailable(
-                        f"Gemini request failed for {label}: {type(exc).__name__}"
-                    ) from exc
-                if _is_daily_quota_exhausted(exc):
-                    raise LLMUnavailable(
-                        "Daily Gemini quota reached, try after reset."
-                    ) from exc
-                if attempt >= max_429_retries:
-                    raise LLMUnavailable(
-                        "Gemini rate limit persisted after 3 retries."
-                    ) from exc
-                delay = _extract_retry_delay(exc) or random.uniform(20.0, 60.0)
-                logger.warning("Gemini 429 on %s; sleeping %.1fs before retry.", label, delay)
-                self._sleep(delay)
-        raise LLMUnavailable("Gemini rate limit retries exhausted.")
+                if _is_rate_limit_error(exc):
+                    if _is_daily_quota_exhausted(exc):
+                        raise LLMUnavailable(
+                            "Daily Gemini quota reached, try after reset."
+                        ) from exc
+                    if retries_429 >= max_429_retries:
+                        raise LLMUnavailable(
+                            "Gemini rate limit persisted after 3 retries."
+                        ) from exc
+                    retries_429 += 1
+                    delay = _extract_retry_delay(exc) or random.uniform(20.0, 60.0)
+                    logger.warning(
+                        "Gemini 429 on %s; sleeping %.1fs before retry (%d/%d).",
+                        label,
+                        delay,
+                        retries_429,
+                        max_429_retries,
+                    )
+                    self._sleep(delay)
+                    continue
+                if _is_transient_server_or_timeout_error(exc):
+                    if retries_transient >= max_transient_retries:
+                        raise LLMUnavailable(
+                            f"Gemini request unavailable after {max_transient_retries} "
+                            f"retries for {label}: {type(exc).__name__}"
+                        ) from exc
+                    retries_transient += 1
+                    delay = _extract_retry_delay(exc) or (
+                        float(2 ** (retries_transient - 1)) + random.uniform(0.0, 1.0)
+                    )
+                    logger.warning(
+                        "Gemini transient error (%s) on %s; sleeping %.2fs before retry (%d/%d).",
+                        type(exc).__name__,
+                        label,
+                        delay,
+                        retries_transient,
+                        max_transient_retries,
+                    )
+                    self._sleep(delay)
+                    continue
+                raise LLMUnavailable(
+                    f"Gemini request failed for {label}: {type(exc).__name__}"
+                ) from exc
 
     def structured(
         self,
@@ -209,7 +268,7 @@ class LLMGateway:
         max_repairs = 2
         last_error = "unknown parsing error"
         for repair_idx in range(max_repairs + 1):
-            outcome = self._invoke_with_429_retries(
+            outcome = self._invoke_with_retries(
                 runnable,
                 conversation,
                 label=f"{schema.__name__}[thinking={thinking}]",
@@ -273,7 +332,7 @@ class LLMGateway:
             raise ValueError("LLM messages must end with a HumanMessage for Gemini.")
         model = self._get_model(thinking)
         bound = model.bind_tools(list(tools))
-        response = self._invoke_with_429_retries(
+        response = self._invoke_with_retries(
             bound,
             conversation,
             label=f"tool_call[thinking={thinking}]",

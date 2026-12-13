@@ -96,19 +96,25 @@ Strict formatting & grounding rules:
    and 506 for 'Business Analyst' as upper bounds"). NEVER paste a parenthetical caveat
    label verbatim into the summary or insights (that caveat belongs only in Market Metrics).
    NEVER print raw decimals or floats (never `0.3137`, `9.4`, or `1275000.0`). NEVER compute
-   new numbers, equate sample size with total market size, or add query totals together.
+   new numbers or add query totals together.
+   ALWAYS frame percentages and shares as "of the sampled postings" (e.g., "16% of the
+   sampled postings"). NEVER say "of the market", "leading the market", or equate the sample
+   to total market demand.
 2. Summary: 2-3 plain, client-readable sentences starting with the verified sample
    (e.g., "In a sample of 95 postings from the last 30 days, 35 were true Data Analyst roles"),
    noting keyword-match upper bounds naturally without adding queries together, summarizing
-   pay transparency/band (or pay insufficiency), and naming concrete lead skills (stating
-   "thin evidence" if `thin_skill_evidence` is true).
+   pay transparency/band (or pay insufficiency), naming concrete lead skills, and
+   explicitly reflecting `weakest_confidence` (e.g., saying skills evidence is thin or
+   disclosed-pay sample confidence is Low/Medium when applicable).
 3. Insights: 5 to 6 plain-language insights, one valid `metric_key` from `allowed_metric_keys`
    each, covering:
    (a) market context (`volume`), setting `uses_source_totals=true` if citing `query_matches`
        keyword totals (such insights cap at Medium confidence because totals are source-reported),
-   (b) employer pay transparency (`pay_disclosure`) and what that means for writing a job ad,
-   (c) hiring concentration vs fragmentation (`employers`) using `distinct_employers` and
-       `top_employer_summary`,
+   (b) employer pay transparency (`pay_disclosure`) across the sampled postings and what that
+       means for writing a job ad,
+   (c) hiring concentration vs fragmentation (`employers`) describing concentration honestly
+       using `distinct_employers` AND explicitly giving the top-2 employers' share of the
+       sampled postings (`top_2_employers_summary`; never say "leading the market"),
    (d) salary band (`salary_range`, when allowed) and/or hiring recency (`recency`),
    (e) concrete top skills (`skills_top`): MUST populate `skills_named` with exact canonical
        names from `skills.repeated_skills`, state counts like "5 of 35", and note the

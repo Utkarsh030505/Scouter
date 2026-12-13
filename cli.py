@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from scout.agent.graph import GraphDeps, build_graph, make_checkpointer
+from scout.agent.nodes.execute_tool_calls import APPROXIMATE_REPLAY_NOTE
 from scout.config import JobsMode, get_settings
 from scout.infra.jobs.adzuna import AdzunaProvider
 from scout.infra.jobs.cache import AdzunaCallBudget, AdzunaDiskCache
@@ -81,6 +82,8 @@ def _print_node_progress(node_name: str, update: dict[str, Any]) -> None:
         calls = update.get("api_calls_used", "?")
         errs = len(update.get("fetch_errors", []))
         print(f"  [execute_tool_calls] raw={raw} api_calls_used={calls} errors={errs}")
+        if APPROXIMATE_REPLAY_NOTE in (update.get("run_notes") or []):
+            print(f"  WARNING: {APPROXIMATE_REPLAY_NOTE}")
     elif node_name == "assess":
         print(f"  [assess] prefilter_relevant={update.get('relevant_prefilter_count', 0)}")
     elif node_name == "broaden":
@@ -124,6 +127,8 @@ def _print_summary(state: dict[str, Any], *, out_dir: Path, elapsed_s: float) ->
             print("Degradations / Warnings:")
             for deg in brief.run_notes.degradations:
                 print(f"  - {deg}")
+        if APPROXIMATE_REPLAY_NOTE in brief.run_notes.notes:
+            print(f"WARNING: {APPROXIMATE_REPLAY_NOTE}")
     print(f"Outputs saved to: {out_dir}")
 
 

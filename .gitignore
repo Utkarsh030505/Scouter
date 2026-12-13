@@ -3,10 +3,11 @@
 .env.*
 !.env.example
 
-# Plan and assessment docs (never commit)
+# Plan, design reference, and assessment docs (never commit)
 *.pdf
 *PROJECT_PLAN*.md
 *[Pp]roject_[Pp]lan*.md
+DESIGN-supabase.md
 
 # Local caches and generated run outputs
 .cache/

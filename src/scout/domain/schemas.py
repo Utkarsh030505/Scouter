@@ -130,6 +130,7 @@ class DemandStats(BaseModel):
     total_analysed: int
     distinct_employers: int = 0
     search_window_days: int = 30
+    dated_count: int | None = None
     median_age_days: float | None = None
     share_last_7_days: float = 0.0
     share_last_30_days: float = 0.0
@@ -218,6 +219,8 @@ class SalaryBand(BaseModel):
     p25: int
     median: int
     p75: int
+    n_disclosed: int | None = None
+    confidence: ConfidenceLevel | None = None
 
 
 class Recommendations(BaseModel):
@@ -259,6 +262,10 @@ class RunNotes(BaseModel):
     notes: list[str] = Field(default_factory=list)
     outlook_caveat: str = (
         "Outlook is based on demand-side signals only (no candidate supply data)."
+    )
+    pay_caveat: str = (
+        "Pay statistics reflect only the share of postings that disclose pay, "
+        "which may skew to larger employers."
     )
     snippet_caveat: str = (
         "Skills were extracted from truncated ~500-character posting snippets (lower bound)."

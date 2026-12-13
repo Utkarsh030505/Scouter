@@ -111,6 +111,13 @@ def _allowed_numeric_values(
             prop = emp.count / d.relevant_count
             pct = prop * 100.0
             values.update({prop, pct, round(pct, 1), float(round(pct))})
+    if len(d.top_employers) >= 2:
+        top2_count = d.top_employers[0].count + d.top_employers[1].count
+        values.add(float(top2_count))
+        if d.relevant_count > 0:
+            top2_prop = top2_count / d.relevant_count
+            top2_pct = top2_prop * 100.0
+            values.update({top2_prop, top2_pct, round(top2_pct, 1), float(round(top2_pct))})
     for title in d.top_titles:
         values.add(float(title.count))
     if d.median_age_days is not None:
@@ -302,6 +309,14 @@ def _validate_draft(
             raise ValueError(
                 "Rephrase keyword match numbers naturally; do not paste the Market Metrics caveat."
             )
+        if any(
+            phrase in ins.statement.lower()
+            for phrase in ("leading the market", "lead the market", "of the market", "market share")
+        ):
+            raise ValueError(
+                "Describe shares strictly as 'of the sampled postings', never 'of the market' "
+                "or 'leading the market'."
+            )
         bad_dec = find_raw_decimal(ins.statement)
         if bad_dec is not None:
             raise ValueError(
@@ -331,9 +346,18 @@ def _validate_draft(
             resolved_skills_by_idx[idx] = canonical_named
 
     for label, text in (("summary", draft.summary), ("outlook_reason", draft.outlook_reason)):
-        if label == "summary" and "do not add them together" in text.lower():
+        lowered = text.lower()
+        if label == "summary" and "do not add them together" in lowered:
             raise ValueError(
                 "Rephrase keyword match numbers in summary; do not paste the caveat string."
+            )
+        if any(
+            phrase in lowered
+            for phrase in ("leading the market", "lead the market", "of the market", "market share")
+        ):
+            raise ValueError(
+                f"{label} must frame shares strictly as 'of the sampled postings', never "
+                "'of the market' or 'leading the market'."
             )
         bad_dec = find_raw_decimal(text)
         if bad_dec is not None:
@@ -390,17 +414,31 @@ def _build_fallback_brief_draft(
     qualified = [
         sk.skill for sk in stats.top_skills if sk.n_postings >= lead_skill_min_postings
     ][:5]
-    if qualified:
+    if len(qualified) >= 3:
         skills_phrase = ", ".join(qualified)
-        if len(qualified) < 3:
-            skills_phrase += " (thin evidence — fewer than 3 skills met threshold)"
+    elif qualified:
+        skills_phrase = (
+            f"{', '.join(qualified)} (thin skills evidence — Low confidence)"
+        )
     else:
-        skills_phrase = "thin evidence (none met minimum threshold)"
+        skills_phrase = "none above threshold (thin skills evidence — Low confidence)"
+
+    conf_notes: list[str] = []
+    if s.n_disclosed < 10 and not s.insufficient_pay_data:
+        conf_notes.append(f"disclosed pay sample confidence is Low ({s.n_disclosed} postings)")
+    if len(qualified) < 3:
+        conf_notes.append("skills evidence is thin (Low confidence)")
+    weakest_clause = (
+        f" Overall caveat: {'; '.join(conf_notes)}."
+        if conf_notes
+        else ""
+    )
 
     summary = (
         f"In a sample of {d.total_analysed} postings from the last {d.search_window_days} days "
         f"for {request.role} in {request.location}, {d.relevant_count} were true matches, while "
-        f"{matches_prose}. {pay_sentence} Lead concrete skills include {skills_phrase}."
+        f"{matches_prose}. {pay_sentence} Lead concrete skills include "
+        f"{skills_phrase}.{weakest_clause}"
     )
 
     recency_stmt = f"Hiring activity is fresh, with {pct_7d} posted in the last 7 days"
@@ -429,15 +467,30 @@ def _build_fallback_brief_draft(
             statement=recency_stmt,
         ),
     ]
-    if d.top_employers:
+    if len(d.top_employers) >= 2:
+        top1, top2 = d.top_employers[0], d.top_employers[1]
+        top2_count = top1.count + top2.count
+        top2_pct = format_percent(top2_count / d.relevant_count) if d.relevant_count else "0%"
+        insights.append(
+            InsightDraft(
+                metric_key="employers",
+                statement=(
+                    f"Demand spans {d.distinct_employers} distinct employers; the top two "
+                    f"({top1.name} and {top2.name}) account for {top2_count} of "
+                    f"{d.relevant_count} sampled postings ({top2_pct})."
+                ),
+            )
+        )
+    elif d.top_employers:
         top_emp = d.top_employers[0]
         top_emp_pct = format_percent(top_emp.count / d.relevant_count) if d.relevant_count else "0%"
         insights.append(
             InsightDraft(
                 metric_key="employers",
                 statement=(
-                    f"Demand is spread across {d.distinct_employers} distinct employers, led by "
-                    f"{top_emp.name} with {top_emp.count} postings ({top_emp_pct})."
+                    f"Demand spans {d.distinct_employers} distinct employers, with "
+                    f"{top_emp.name} accounting for {top_emp.count} of {d.relevant_count} "
+                    f"sampled postings ({top_emp_pct})."
                 ),
             )
         )
@@ -645,11 +698,24 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
                     )
                 )
             else:
-                base_sample = (
-                    stats.postings_behind.get("recency")
-                    if ins.metric_key == "recency"
-                    else stats.demand.relevant_count
-                )
+                if ins.metric_key == "recency":
+                    raw_rec = stats.postings_behind.get("recency")
+                    if stats.demand.dated_count is not None and stats.demand.dated_count > 0:
+                        behind_count = stats.demand.dated_count
+                    elif (
+                        raw_rec == 50
+                        and len(stats.evidence.get("recency", [])) == 50
+                        and stats.demand.relevant_count > 50
+                    ):
+                        behind_count = stats.demand.relevant_count
+                    else:
+                        behind_count = (
+                            raw_rec if raw_rec is not None else stats.demand.relevant_count
+                        )
+                    base_sample = stats.demand.relevant_count
+                else:
+                    behind_count = stats.postings_behind[ins.metric_key]
+                    base_sample = stats.demand.relevant_count
                 conf = stats.confidence_by_metric[ins.metric_key]
                 if insight_rests_on_source_totals(ins, stats) and conf == "High":
                     conf = "Medium"
@@ -658,7 +724,7 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
                         statement=ins.statement,
                         metric_key=ins.metric_key,
                         confidence=conf,
-                        postings_behind=stats.postings_behind[ins.metric_key],
+                        postings_behind=behind_count,
                         base_sample_size=base_sample,
                     )
                 )
@@ -683,6 +749,8 @@ def make_write_brief_node(llm_gateway: Any, settings: Settings):
                 p25=round_salary(s.p25 or 0.0),
                 median=round_salary(s.median or 0.0),
                 p75=round_salary(s.p75 or 0.0),
+                n_disclosed=s.n_disclosed,
+                confidence=stats.confidence_by_metric.get("salary_range"),
             )
 
         lead_skills = [

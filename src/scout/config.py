@@ -88,12 +88,17 @@ class Settings(BaseSettings):
     adzuna_base_url: str = "https://api.adzuna.com/v1/api/jobs"
     adzuna_max_rpm: int = 20
     adzuna_timeout_seconds: float = 15.0
-    # Pending-activation defaults per section 12.1 (25 test calls total)
-    max_api_calls_per_run: int = 4
-    api_calls_per_attempt: str = "2,1,1"
-    adzuna_call_cap: int = 17
-    adzuna_provider_retries: int = 0
-    jobs_mode: JobsMode = "replay"
+    # Reviewer-friendly repository defaults (unlimited lifetime cap, live mode, 2 retries).
+    # Pending-activation accounts can override with the STRICT PROFILE in `.env.example`.
+    max_api_calls_per_run: int = 12
+    api_calls_per_attempt: str = "4,3,3"
+    adzuna_call_cap: int = 0  # 0 = no lifetime cap; counter still records in .cache/
+    adzuna_provider_retries: int = 2
+    jobs_mode: JobsMode = "live"
+
+    # --- Streamlit UI ---
+    app_max_runs: int = 5
+    app_passcode: SecretStr | None = None
 
     # --- Storage ---
     cache_dir: Path = Path(".cache")

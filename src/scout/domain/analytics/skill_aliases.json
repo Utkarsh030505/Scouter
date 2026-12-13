@@ -89,6 +89,7 @@
   "typescript": "TypeScript",
   "java": "Java",
   "c++": "C++",
+  "c/c++": "C++",
   "cpp": "C++",
   "c#": "C#",
   "csharp": "C#",

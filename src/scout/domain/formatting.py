@@ -97,10 +97,11 @@ def format_query_matches_line(
 
 
 def is_tautological_30d(share_last_30_days: float, search_window_days: int | None) -> bool:
-    """True when the 30-day recency share is identically 100% due to a <=30d filter."""
+    """True whenever the search window is <= 30 days, so last-30d share adds no signal."""
+    del share_last_30_days  # kept in signature for caller compatibility
     if search_window_days is None:
         return False
-    return search_window_days <= 30 and round(share_last_30_days * 100) == 100
+    return search_window_days <= 30
 
 
 def build_llm_stats_payload(
@@ -130,13 +131,29 @@ def build_llm_stats_payload(
             "count": emp.count,
             "share": format_percent(emp.count / n_relevant) if n_relevant > 0 else "0%",
             "display": (
-                f"{emp.name} ({emp.count} of {n_relevant}, "
+                f"{emp.name} ({emp.count} of {n_relevant} sampled postings, "
                 f"{format_percent(emp.count / n_relevant) if n_relevant > 0 else '0%'})"
             ),
         }
         for emp in d.top_employers
     ]
     top_employer_summary = top_employers_payload[0]["display"] if top_employers_payload else "None"
+    if len(d.top_employers) >= 2 and n_relevant > 0:
+        top2 = d.top_employers[:2]
+        top2_count = top2[0].count + top2[1].count
+        top2_share = format_percent(top2_count / n_relevant)
+        top_2_employers_summary = (
+            f"{top2[0].name} and {top2[1].name} together account for "
+            f"{top2_count} of {n_relevant} sampled postings ({top2_share})"
+        )
+    elif len(d.top_employers) == 1 and n_relevant > 0:
+        top1 = d.top_employers[0]
+        top_2_employers_summary = (
+            f"{top1.name} accounts for {top1.count} of {n_relevant} sampled postings "
+            f"({format_percent(top1.count / n_relevant)})"
+        )
+    else:
+        top_2_employers_summary = "None"
 
     salary_payload: dict[str, Any] = {
         "currency": s.currency,
@@ -175,6 +192,7 @@ def build_llm_stats_payload(
         "relevant_count": n_relevant,
         "distinct_employers": d.distinct_employers,
         "top_employer_summary": top_employer_summary,
+        "top_2_employers_summary": top_2_employers_summary,
         "top_employers": top_employers_payload,
         "top_titles": [{"title": t.title, "count": t.count} for t in d.top_titles],
         "median_age_display": (
@@ -195,9 +213,27 @@ def build_llm_stats_payload(
     if unique_count is not None:
         demand_payload["postings_unique"] = unique_count
 
+    conf_rank = {"Low": 0, "Medium": 1, "High": 2}
+    active_conf = {
+        k: v
+        for k, v in stats.confidence_by_metric.items()
+        if (k != "salary_range" or not s.insufficient_pay_data)
+        and (k != "skills_top" or repeated_skills)
+    }
+    weakest_level = (
+        min(active_conf.values(), key=lambda c: conf_rank.get(c, 2))
+        if active_conf
+        else "Low"
+    )
+    weakest_metrics = [k for k, v in active_conf.items() if v == weakest_level]
+
     return {
         "demand": demand_payload,
         "salary": salary_payload,
+        "weakest_confidence": {
+            "level": weakest_level,
+            "metrics": weakest_metrics,
+        },
         "skills": {
             "base_sample_size": n_relevant,
             "repeated_skills": [

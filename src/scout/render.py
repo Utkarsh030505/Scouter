@@ -52,9 +52,23 @@ def render_brief_markdown(brief: MarketBrief) -> str:
     lines.append(f"- **Suggested Title:** {rec.suggested_title}")
     if rec.salary_band is not None:
         sb = rec.salary_band
+        n_disc = (
+            sb.n_disclosed
+            if sb.n_disclosed is not None
+            else (brief.stats.salary.n_disclosed if brief.stats else None)
+        )
+        sb_conf = sb.confidence or (
+            brief.stats.confidence_by_metric.get("salary_range") if brief.stats else None
+        )
+        if n_disc is not None and sb_conf is not None:
+            basis_suffix = f" (based on {n_disc} postings, {sb_conf} confidence)"
+        elif n_disc is not None:
+            basis_suffix = f" (based on {n_disc} postings)"
+        else:
+            basis_suffix = ""
         lines.append(
             f"- **Target Salary Band ({sb.currency}, {sb.period}):** "
-            f"{format_salary_band(sb.p25, sb.median, sb.p75, sb.currency)}"
+            f"{format_salary_band(sb.p25, sb.median, sb.p75, sb.currency)}{basis_suffix}"
         )
     else:
         lines.append("- **Target Salary Band:** Insufficient disclosed pay data")
@@ -149,6 +163,7 @@ def render_brief_markdown(brief: MarketBrief) -> str:
         f"outliers_dropped={rn.outliers_dropped}"
     )
     lines.append(f"- **Outlook Caveat:** {rn.outlook_caveat}")
+    lines.append(f"- **Pay Caveat:** {rn.pay_caveat}")
     lines.append(f"- **Skills Caveat:** {rn.snippet_caveat}")
     if rn.qa_history:
         lines.append("- **Clarifications (Q&A):**")

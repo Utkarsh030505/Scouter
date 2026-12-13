@@ -11,6 +11,10 @@ from scout.domain.schemas import Posting
 from scout.infra.jobs.base import JobsProvider
 from scout.infra.jobs.cache import AdzunaCallBudget
 
+APPROXIMATE_REPLAY_NOTE = (
+    "Some results were replayed from cache and may not match the requested location"
+)
+
 
 def _format_query_note(args: dict[str, Any]) -> str:
     return (
@@ -110,6 +114,12 @@ def make_execute_tool_calls_node(
                 raw_fetched += len(artifact)
 
         run_notes.extend(context.run_notes)
+        if (
+            context.used_approximate_replay
+            and APPROXIMATE_REPLAY_NOTE not in state.get("run_notes", [])
+            and APPROXIMATE_REPLAY_NOTE not in run_notes
+        ):
+            run_notes.append(APPROXIMATE_REPLAY_NOTE)
 
         update: dict[str, Any] = {
             "postings": collected_postings,

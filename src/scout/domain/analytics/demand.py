@@ -122,6 +122,7 @@ def compute_demand_stats(
         total_analysed=total_analysed,
         distinct_employers=len(employer_counts),
         search_window_days=search_window_days,
+        dated_count=len(ages_days),
         median_age_days=median_age,
         share_last_7_days=share_7,
         share_last_30_days=share_30,
