@@ -551,6 +551,12 @@ This log records significant architectural, operational, and scope decisions mad
 - **Choice:** Keep `MemorySaver` (ephemeral in-process checkpointing), `ScoutUIResources.active_threads` (`threading.Lock`), and `InMemoryRateLimiter` in a single Streamlit process rather than introducing Redis/Postgres infrastructure.
 - **Limitation & Reversibility:** Matches Streamlit Community Cloud's single-process container model cleanly, with paused/completed `?thread_id=` runs surviving browser refreshes while active and resetting cleanly if the app sleeps (~7 days inactivity) or reboots. Multi-worker scaling later remains clean via `make_checkpointer()` and the flight-lock helper boundary.
 
+#### T-64 — Live deployment with passcode and process caps instead of forced replay (with demo fallback)
+- **Choice:** Deploy `app.py` with `DEPLOYED=true`, `ALLOW_LIVE_JOBS=true`, `JOBS_MODE=live`, mandatory `APP_PASSCODE`, per-session `APP_MAX_RUNS`, and thread-safe process-wide `APP_MAX_TOTAL_RUNS` (while retaining `ALLOW_LIVE_JOBS=false` -> forced `replay` as the safe default and falling back gracefully to `FixtureProvider` only when the user clicks `Show demo data` after a live Adzuna failure).
+- **Why:** A fresh Streamlit Community Cloud container starts with an empty, ephemeral filesystem (zero committed `.cache/adzuna/` files), so forced replay cannot execute arbitrary live user queries on first boot. Gating real Adzuna + Gemini searches behind a private passcode, dedicated cloud API keys, explicit per-run/total caps, and graceful in-memory `.cache/` fallbacks gives interviewers live results on every search while keeping quota exposure strictly bounded (noting counters reset when the container restarts).
+- **Alternatives:** Baking `.cache/adzuna/` JSON into git (bloats repo and violates Adzuna raw-payload non-redistribution hygiene) or disabling live search completely (demonstrates only pre-recorded queries).
+- **Reversibility:** High; toggling `ALLOW_LIVE_JOBS="false"` in Streamlit Secrets switches the running deployment back to replay-only without code changes.
+
 ## Known Limitations
 
 1. **Sample-dependent LLM relevance:** Classification of adjacent job titles relies on Gemini reading truncated snippets and varies slightly across runs even on identical cached inputs.

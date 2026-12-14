@@ -34,14 +34,21 @@ from scout.ui_helpers import (
     format_run_notes_markdown,
     format_salary_recommendation,
     format_sample_basis,
+    format_total_runs_text,
     get_ui_resource_factory,
     has_configured_passcode,
+    has_deployed_live_credentials,
+    is_adzuna_unavailable_failure,
+    is_demo_thread,
     is_thread_in_flight,
+    is_total_run_limit_reached,
     load_theme_css,
     normalize_thread_id_param,
     prepare_download_payloads,
     release_thread_flight,
+    run_demo_fixture_fallback,
     summarize_plan_changes,
+    try_claim_total_run,
     verify_passcode,
 )
 
@@ -74,11 +81,19 @@ def _sync_thread_id() -> str | None:
 
 
 def _execute_start(
-    res: ScoutUIResources, raw_request: str, *, review_plan: bool | None = None
+    res: ScoutUIResources,
+    raw_request: str,
+    *,
+    max_total_runs: int = 0,
+    review_plan: bool | None = None,
 ) -> None:
-    """Start a fresh graph run guarded against duplicate submissions."""
+    """Start a fresh graph run guarded against duplicate submissions and process caps."""
     tid = str(uuid.uuid4())
     if st.session_state.get("is_running") or not acquire_thread_flight(res, tid):
+        return
+    if not try_claim_total_run(res, max_total_runs):
+        release_thread_flight(res, tid)
+        st.warning("This demo has reached its usage limit")
         return
     st.session_state["is_running"] = True
     st.session_state["thread_id"] = tid
@@ -310,9 +325,17 @@ def dispatch_ui_interrupt(res: ScoutUIResources, inspection: ThreadInspection) -
     handler(res, inspection)
 
 
-def _render_brief_cards(brief: MarketBrief) -> None:
-    st.markdown(f"## {brief.role} — {brief.location}")
-    st.caption(f"Status: {brief.status} | Country: {brief.country_code or 'unknown'}")
+def _render_brief_cards(brief: MarketBrief, *, is_demo: bool = False) -> None:
+    heading = (
+        f"## [DEMO DATA, not live] {brief.role} — {brief.location}"
+        if is_demo
+        else f"## {brief.role} — {brief.location}"
+    )
+    st.markdown(heading)
+    status_prefix = "DEMO DATA, not live | " if is_demo else ""
+    st.caption(
+        f"{status_prefix}Status: {brief.status} | Country: {brief.country_code or 'unknown'}"
+    )
     with st.container(border=True, key="summary_card"):
         st.markdown("### Summary")
         st.markdown(brief.summary)
@@ -361,8 +384,36 @@ def _render_brief_cards(brief: MarketBrief) -> None:
                 )
 
 
-def _render_completed_state(state: dict[str, Any]) -> None:
-    """Render round-cap notes, cancelled state, replay notice, brief cards, and downloads."""
+def _execute_demo_fallback(res: ScoutUIResources, failed_state: dict[str, Any]) -> None:
+    """Run committed sample fixtures when deployed live search fails and focus the new thread."""
+    if st.session_state.get("is_running"):
+        return
+    st.session_state["is_running"] = True
+    st.session_state["fallback_error"] = None
+    with st.status("Loading committed demo data...", expanded=True) as status_box:
+
+        def _on_update(node_name: str, update: dict[str, Any]) -> None:
+            status_box.write(format_node_status(node_name, update))
+
+        try:
+            demo_tid = run_demo_fixture_fallback(res, failed_state, on_node_update=_on_update)
+            st.session_state["thread_id"] = demo_tid
+            st.query_params["thread_id"] = demo_tid
+            status_box.update(label="Demo data ready", state="complete", expanded=False)
+        except Exception as exc:
+            secrets_tuple = extract_settings_secrets(res.settings)
+            st.session_state["fallback_error"] = (
+                st.session_state.get("thread_id") or "",
+                format_friendly_error(exc, secrets_to_scrub=secrets_tuple),
+            )
+            status_box.update(label="Demo load stopped", state="error", expanded=True)
+        finally:
+            st.session_state["is_running"] = False
+
+
+def _render_completed_state(res: ScoutUIResources, cfg: Any, inspection: ThreadInspection) -> None:
+    """Render round-cap notes, failures/demo fallback, brief cards, and downloads."""
+    state = inspection.state
     if state.get("status") == "cancelled":
         st.markdown("## Search Cancelled")
         st.info(
@@ -384,13 +435,33 @@ def _render_completed_state(state: dict[str, Any]) -> None:
 
     brief = state.get("brief")
     notes = list(state.get("run_notes") or [])
-    approx_noted = APPROXIMATE_REPLAY_NOTE in notes or (
-        isinstance(brief, MarketBrief) and APPROXIMATE_REPLAY_NOTE in brief.run_notes.notes
+    brief_notes = list(brief.run_notes.notes) if isinstance(brief, MarketBrief) else []
+    all_notes = [*notes, *brief_notes]
+    is_demo = is_demo_thread(res, inspection.thread_id) or any(
+        "demo data, not live" in n.lower() for n in all_notes
     )
+
+    if is_adzuna_unavailable_failure(state, brief):
+        st.error("Live job data is temporarily unavailable. Please try again later.")
+        if cfg.deployed:
+            if st.button(
+                "Show demo data",
+                type="secondary",
+                disabled=bool(st.session_state.get("is_running")),
+                key=f"show_demo_{inspection.thread_id}",
+            ):
+                _execute_demo_fallback(res, state)
+                st.rerun()
+        return
+
+    if is_demo:
+        st.warning("DEMO DATA, not live — showing committed sample job fixtures.")
+
+    approx_noted = APPROXIMATE_REPLAY_NOTE in all_notes and not is_demo
     if approx_noted:
         st.info(APPROXIMATE_REPLAY_NOTE)
     if isinstance(brief, MarketBrief):
-        _render_brief_cards(brief)
+        _render_brief_cards(brief, is_demo=is_demo)
 
     brief_json, brief_md, evidence_md = prepare_download_payloads(state)
     c1, c2 = st.columns(2)
@@ -438,8 +509,13 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
     with st.sidebar:
         st.markdown("### Session & Quotas")
         st.text(f"Jobs mode: {cfg.jobs_mode}")
+        if cfg.jobs_mode == "live":
+            st.text("Live data: Adzuna")
         st.text(f"Adzuna calls: {format_adzuna_quota_text(res.call_budget)}")
         st.text(f"Session runs: {st.session_state['run_count']} / {cfg.app_max_runs}")
+        st.text(format_total_runs_text(res, cfg.app_max_total_runs))
+        if cfg.deployed or cfg.app_max_total_runs > 0:
+            st.caption("Process counters reset when the app restarts.")
         passcode_configured = has_configured_passcode(cfg)
         entered_code = (
             st.text_input("Passcode", type="password", key="passcode_input")
@@ -472,6 +548,15 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
         st.caption("Job data from [Adzuna](https://www.adzuna.com)")
         return
 
+    missing_live_creds = (
+        cfg.deployed and cfg.jobs_mode == "live" and not has_deployed_live_credentials(cfg)
+    )
+    if missing_live_creds:
+        st.error(
+            "Required API credentials are missing for live mode. "
+            "Configure deployment secrets before starting a run."
+        )
+
     active_thread_id = _sync_thread_id()
     is_running = bool(st.session_state.get("is_running")) or is_thread_in_flight(
         res, active_thread_id
@@ -483,6 +568,9 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
     )
     is_awaiting_input = inspection.phase in {"awaiting_clarification", "awaiting_plan_review"}
     limit_reached = int(st.session_state["run_count"]) >= cfg.app_max_runs
+    total_limit_reached = is_total_run_limit_reached(res, cfg.app_max_total_runs)
+    if total_limit_reached:
+        st.warning("This demo has reached its usage limit")
 
     with st.form("scout_request_form"):
         raw_request = st.text_input(
@@ -497,15 +585,33 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
         submitted = st.form_submit_button(
             "Run analysis",
             type="secondary" if is_awaiting_input else "primary",
-            disabled=(not authorized or limit_reached or is_running),
+            disabled=(
+                not authorized
+                or missing_live_creds
+                or limit_reached
+                or total_limit_reached
+                or is_running
+            ),
         )
     if submitted:
-        if not raw_request.strip():
+        if missing_live_creds:
+            st.error(
+                "Required API credentials are missing for live mode. "
+                "Configure deployment secrets before starting a run."
+            )
+        elif not raw_request.strip():
             st.warning("Please enter a role and location before starting a run.")
+        elif total_limit_reached:
+            st.warning("This demo has reached its usage limit")
         elif limit_reached:
             st.warning("Session run limit reached.")
         else:
-            _execute_start(res, raw_request.strip(), review_plan=review_plan_enabled)
+            _execute_start(
+                res,
+                raw_request.strip(),
+                max_total_runs=cfg.app_max_total_runs,
+                review_plan=review_plan_enabled,
+            )
             st.rerun()
 
     fallback_error = st.session_state.get("fallback_error")
@@ -529,7 +635,7 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
     elif inspection.phase == "running":
         st.info("Analysis is currently running for this thread.")
     elif inspection.phase == "done":
-        _render_completed_state(inspection.state)
+        _render_completed_state(res, cfg, inspection)
     st.caption("Job data from [Adzuna](https://www.adzuna.com)")
 
 

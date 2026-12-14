@@ -9,6 +9,7 @@ from typing import Any
 from langchain_core.tools import tool
 
 from scout.agent.state import merge_dedupe
+from scout.domain.formatting import scrub_sensitive_text
 from scout.domain.schemas import Posting
 from scout.infra.jobs.base import JobsProvider, ProviderError, ProviderRateLimited
 from scout.infra.jobs.cache import AdzunaCallBudget
@@ -85,14 +86,19 @@ def make_search_jobs_tool(provider: JobsProvider, context: ToolRuntimeContext):
                     {
                         "error": "rate_limited",
                         "retry_after": exc.retry_after,
-                        "message": str(exc),
+                        "message": scrub_sensitive_text(str(exc)),
                     }
                 ),
                 [],
             )
         except ProviderError as exc:
             return (
-                json.dumps({"error": "provider_error", "message": str(exc)}),
+                json.dumps(
+                    {
+                        "error": "provider_error",
+                        "message": scrub_sensitive_text(str(exc)),
+                    }
+                ),
                 [],
             )
         except Exception as exc:  # pragma: no cover - defensive tool safety net
@@ -100,7 +106,7 @@ def make_search_jobs_tool(provider: JobsProvider, context: ToolRuntimeContext):
                 json.dumps(
                     {
                         "error": "unexpected_error",
-                        "message": f"{type(exc).__name__}: {exc}",
+                        "message": scrub_sensitive_text(f"{type(exc).__name__}: {exc}"),
                     }
                 ),
                 [],

@@ -1,14 +1,19 @@
 # Changelog
 
-## [Unreleased] — Streamlit Community Cloud Deployment Readiness (`deploy/streamlit`)
+## [Unreleased] — Streamlit Community Cloud Live Deployment Readiness (`deploy/streamlit`)
 
-- **Dependencies & Secrets (`requirements.txt`, `.gitignore`, `.streamlit/secrets.toml.example`, `ui_helpers.py`, `app.py`):**
+- **Dependencies & Secrets (`requirements.txt`, `.gitignore`, `.streamlit/secrets.toml.example`, `.env.example`, `ui_helpers.py`, `app.py`):**
   - Added root [`requirements.txt`](requirements.txt) pinned identically to `pyproject.toml` runtime + `[ui]` dependencies plus `-e .`.
-  - Added `.streamlit/secrets.toml` to `.gitignore`, created [`.streamlit/secrets.toml.example`](.streamlit/secrets.toml.example), and added [`bridge_streamlit_secrets()`](src/scout/ui_helpers.py) so top-level `st.secrets` keys populate unset `os.environ` variables cleanly on Community Cloud before `Settings` loads.
-- **Deployed-Mode Guards (`config.py`, `ui_helpers.py`, `app.py`, `tests/unit/test_deployment_readiness.py`):**
-  - Added `DEPLOYED` and `ALLOW_LIVE_JOBS` settings, enforced mandatory non-empty `APP_PASSCODE` when `DEPLOYED=true`, forced `JOBS_MODE=replay` with a visible banner unless `ALLOW_LIVE_JOBS=true`, added credential-specific messages plus secret/path/query scrubbing inside `format_friendly_error()`, and verified with 5 unit + `AppTest` deployment guard tests.
-- **Documentation (`docs/DEPLOYMENT.md`, `README.md`, `SECURITY.md`, `TRADEOFFS.md`, `TESTING.md`):**
-  - Added [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) (`share.streamlit.io` steps, Python version policy, app wake/sleep, quotas, key rotation, and takedown), added `Live Demo` section in `README.md`, updated `SECURITY.md`, and recorded `T-61`–`T-63` in `TRADEOFFS.md`.
+  - Added `.streamlit/secrets.toml` to `.gitignore`, created [`.streamlit/secrets.toml.example`](.streamlit/secrets.toml.example) structured for live deployment (`DEPLOYED`, `ALLOW_LIVE_JOBS`, `JOBS_MODE=live`, `APP_MAX_TOTAL_RUNS`), and added [`bridge_streamlit_secrets()`](src/scout/ui_helpers.py) so top-level `st.secrets` keys populate unset `os.environ` variables cleanly on Community Cloud before `Settings` loads.
+- **Deployed-Live Guards, Process Cap & Demo Fallback (`config.py`, `ui_helpers.py`, `app.py`, `insufficient.py`):**
+  - Added `DEPLOYED`, `ALLOW_LIVE_JOBS`, and thread-safe process-wide `APP_MAX_TOTAL_RUNS` (`try_claim_total_run`, `format_total_runs_text`) showing runs remaining in sidebar, refusing execution cleanly with `"This demo has reached its usage limit"` when exhausted, and documenting ephemeral restart resets.
+  - Verified deployed-live path (`DEPLOYED=true`, `ALLOW_LIVE_JOBS=true`, `JOBS_MODE=live`) uses live `AdzunaProvider` + `LLMGateway` with mandatory `APP_PASSCODE` and `"Live data: Adzuna"` sidebar indicator; checks upfront that Gemini + Adzuna credentials exist without printing secret names, values, or paths.
+  - Enhanced Adzuna outage/rate-limit failure UX (`"Live job data is temporarily unavailable. Please try again later."` distinct from genuine `"no results"`, zero tracebacks) plus deployed-only `"Show demo data"` fallback rerunning committed [`FixtureProvider`](src/scout/infra/jobs/fixture.py) samples clearly badged `"DEMO DATA, not live"`.
+- **Cloud Filesystem & Log/UI Secret Scrubbing (`cache.py`, `adzuna.py`, `llm_gateway.py`, `tools.py`, `formatting.py`, `fixture.py`):**
+  - Shared [`scrub_sensitive_text()`](src/scout/domain/formatting.py), silenced `httpx`/`httpcore` `INFO` URL logging, and attached `_RedactingLogFilter` on `httpx`/`httpcore`/`scout` loggers so raw/URL-encoded secrets, query strings, and local file paths never surface in UI errors or logs.
+  - Hardened `AdzunaCallBudget`, `AdzunaDiskCache`, and `_record_daily_call` to degrade gracefully to in-memory counting with path-free warnings when `.cache/` is absent or unwritable.
+- **Documentation & Verification (`docs/DEPLOYMENT.md`, `README.md`, `SECURITY.md`, `TRADEOFFS.md`, `TESTING.md`, `tests/unit/test_deployment_readiness.py`):**
+  - Updated [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md), `README.md`, `SECURITY.md`, `TRADEOFFS.md` (`T-61`–`T-64`), and `TESTING.md`, and expanded `test_deployment_readiness.py` across all deployed-live guards, caps, cloud filesystem fallbacks, demo recovery, and `httpx` log/exception scrubbing.
 
 ## [1.1.0] — 2026-12-14 (Stretch Items B1 & B3: Web UI HITL Clarification & Search-Plan Review)
 

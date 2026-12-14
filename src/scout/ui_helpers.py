@@ -6,6 +6,7 @@ import hmac
 import os
 import re
 import threading
+import uuid
 from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,9 +22,11 @@ from scout.domain.formatting import (
     format_salary_band,
     is_tautological_30d,
     sanitize_url,
+    scrub_sensitive_text,
 )
 from scout.domain.schemas import (
     ConfidenceLevel,
+    HiringRequest,
     Insight,
     MarketBrief,
     PlanDecision,
@@ -32,6 +35,7 @@ from scout.domain.schemas import (
 )
 from scout.infra.jobs.adzuna import AdzunaProvider
 from scout.infra.jobs.cache import AdzunaCallBudget, AdzunaDiskCache
+from scout.infra.jobs.fixture import FixtureProvider
 from scout.infra.llm_gateway import LLMGateway
 from scout.render import render_evidence_markdown
 
@@ -150,7 +154,9 @@ class ScoutUIResources:
     provider: Any
     call_budget: Any
     graph: Any
+    total_runs: int = 0
     active_threads: set[str] = field(default_factory=set)
+    demo_threads: set[str] = field(default_factory=set)
     _thread_lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
 
@@ -179,6 +185,56 @@ def is_thread_in_flight(resources: ScoutUIResources, thread_id: str | None) -> b
         return False
     with resources._thread_lock:
         return thread_id in resources.active_threads
+
+
+def try_claim_total_run(resources: ScoutUIResources, max_total_runs: int) -> bool:
+    """Atomically claim one slot against `APP_MAX_TOTAL_RUNS` (0 = unlimited)."""
+    limit = max(0, int(max_total_runs))
+    with resources._thread_lock:
+        if limit > 0 and resources.total_runs >= limit:
+            return False
+        resources.total_runs += 1
+        return True
+
+
+def remaining_total_runs(resources: ScoutUIResources, max_total_runs: int) -> int | None:
+    """Return remaining process-wide runs under `max_total_runs`, or `None` if unlimited."""
+    limit = max(0, int(max_total_runs))
+    if limit <= 0:
+        return None
+    with resources._thread_lock:
+        return max(0, limit - resources.total_runs)
+
+
+def is_total_run_limit_reached(resources: ScoutUIResources, max_total_runs: int) -> bool:
+    """Return True once the process-wide `APP_MAX_TOTAL_RUNS` limit is reached."""
+    rem = remaining_total_runs(resources, max_total_runs)
+    return rem is not None and rem <= 0
+
+
+def format_total_runs_text(resources: ScoutUIResources, max_total_runs: int) -> str:
+    """Return sidebar status text showing process-wide runs remaining cleanly."""
+    rem = remaining_total_runs(resources, max_total_runs)
+    if rem is None:
+        return "Demo runs remaining: unlimited"
+    limit = max(0, int(max_total_runs))
+    return f"Demo runs remaining: {rem} / {limit}"
+
+
+def mark_demo_thread(resources: ScoutUIResources, thread_id: str | None) -> None:
+    """Record a `thread_id` as a fixture-backed demo fallback run."""
+    if not thread_id:
+        return
+    with resources._thread_lock:
+        resources.demo_threads.add(thread_id)
+
+
+def is_demo_thread(resources: ScoutUIResources, thread_id: str | None) -> bool:
+    """Return True if `thread_id` was produced by the FixtureProvider demo fallback."""
+    if not thread_id:
+        return False
+    with resources._thread_lock:
+        return thread_id in resources.demo_threads
 
 
 def bridge_streamlit_secrets(
@@ -221,6 +277,12 @@ def apply_deployed_mode_policy(settings: Settings) -> Settings:
 def has_configured_passcode(settings: Settings) -> bool:
     """Return True only when a non-empty `APP_PASSCODE` is configured."""
     return bool(settings.app_passcode and settings.app_passcode.get_secret_value().strip())
+
+
+def has_deployed_live_credentials(settings: Settings) -> bool:
+    """Return True when Gemini key and Adzuna id+key are all non-empty."""
+    required = (settings.gemini_api_key, settings.adzuna_app_id, settings.adzuna_app_key)
+    return all(bool(item and item.get_secret_value().strip()) for item in required)
 
 
 def extract_settings_secrets(settings: Settings) -> tuple[str, ...]:
@@ -449,20 +511,144 @@ def extract_clarify_round_cap_note(state: dict[str, Any]) -> tuple[str | None, l
     return cap_note, assumptions
 
 
-_WIN_PATH_RE = re.compile(r"[A-Za-z]:\\[^\s'\"<>]+")
-_POSIX_PATH_RE = re.compile(r"(?<!\S)/(?:home|Users|app|mount|srv|tmp|var|etc|opt)/[^\s'\"<>]+")
-_QUERY_STR_RE = re.compile(r"\?[^\s'\"<>]+")
+_scrub_sensitive_text = scrub_sensitive_text
 
 
-def _scrub_sensitive_text(text: str, secrets: tuple[str, ...] = ()) -> str:
-    cleaned = text
-    for secret in secrets:
-        if secret:
-            cleaned = cleaned.replace(secret, "<REDACTED>")
-    cleaned = _QUERY_STR_RE.sub("", cleaned)
-    cleaned = _WIN_PATH_RE.sub("<path>", cleaned)
-    cleaned = _POSIX_PATH_RE.sub("<path>", cleaned)
-    return cleaned
+_ADZUNA_UNAVAILABLE_MARKERS = (
+    "rate_limited",
+    "429",
+    "402",
+    "403",
+    "cap reached",
+    "usage limit",
+    "quota",
+)
+
+
+def is_adzuna_unavailable_failure(
+    state: dict[str, Any],
+    brief: MarketBrief | None = None,
+) -> bool:
+    """Return True when a run ended due to Adzuna rate/usage limits or total API failure."""
+    status = str(state.get("status") or (brief.status if isinstance(brief, MarketBrief) else ""))
+    if status != "insufficient_data":
+        return False
+    if isinstance(brief, MarketBrief):
+        fetch_errors = list(brief.run_notes.fetch_errors)
+        unique = int(brief.run_notes.postings_unique)
+        summary = brief.summary.lower()
+    else:
+        fetch_errors = [str(e) for e in (state.get("fetch_errors") or [])]
+        unique = len(state.get("postings") or [])
+        summary = ""
+    if summary.startswith("data source unavailable"):
+        return True
+    if unique == 0 and bool(fetch_errors):
+        return True
+    joined_errors = " ".join(fetch_errors).lower()
+    return any(marker in joined_errors for marker in _ADZUNA_UNAVAILABLE_MARKERS)
+
+
+def build_demo_request(failed_state: dict[str, Any]) -> tuple[str, str | None]:
+    """Select a fixture-compatible hiring request matching the user's failed query when possible."""
+    req = failed_state.get("request")
+    raw = str(failed_state.get("raw_request") or "").strip()
+    if isinstance(req, HiringRequest):
+        cc = (req.country_code or "").strip().lower()
+        role_lower = req.role.lower()
+        if cc == "us" and any(k in role_lower for k in ("software", "engineer", "developer")):
+            return f"{req.role}, {req.location}", None
+        if cc == "in" and "analyst" in role_lower:
+            return f"{req.role}, {req.location}", None
+        if cc == "us":
+            return (
+                "Software Engineer, Austin, Texas",
+                (
+                    "Sample demo fixtures cover US Software Engineer roles "
+                    f"(substituted for {req.role})."
+                ),
+            )
+        return (
+            "Data Analyst, Bangalore",
+            f"Sample demo fixtures cover Bangalore Data Analyst and US Software Engineer "
+            f"roles (substituted for {req.role}, {req.location}).",
+        )
+    low = raw.lower()
+    if any(tok in low for tok in ("texas", "austin", "software", "engineer", "us")):
+        return "Software Engineer, Austin, Texas", None
+    return "Data Analyst, Bangalore", None
+
+
+def run_demo_fixture_fallback(
+    resources: ScoutUIResources,
+    failed_state: dict[str, Any],
+    *,
+    on_node_update: Callable[[str, dict[str, Any]], None] | None = None,
+) -> str:
+    """Rerun with committed FixtureProvider and return the checkpointed demo `thread_id`."""
+    from scout.runner import resume_run, start_run
+
+    demo_provider = FixtureProvider(
+        description_max_chars=resources.settings.description_max_chars,
+    )
+    demo_settings = resources.settings.model_copy(
+        update={"jobs_mode": "replay", "review_plan": False}
+    )
+    checkpointer = getattr(resources.graph, "checkpointer", None) or make_checkpointer()
+    demo_graph = build_graph(
+        GraphDeps(
+            settings=demo_settings,
+            llm_gateway=resources.gateway,
+            jobs_provider=demo_provider,
+            call_budget=None,
+        ),
+        checkpointer=checkpointer,
+    )
+    if hasattr(resources.gateway, "reset_run_counters"):
+        resources.gateway.reset_run_counters()
+
+    demo_request, substitution_note = build_demo_request(failed_state)
+    demo_tid = f"demo-{uuid.uuid4().hex[:12]}"
+    demo_notes = ["DEMO DATA, not live: rendered from committed sample fixtures."]
+    if substitution_note:
+        demo_notes.append(substitution_note)
+
+    outcome = start_run(
+        demo_graph,
+        demo_request,
+        thread_id=demo_tid,
+        review_plan=False,
+        on_node_update=on_node_update,
+        max_concurrency=resources.settings.analyse_max_concurrency,
+    )
+    req = failed_state.get("request")
+    if outcome.interrupted and outcome.questions:
+        answer_hint = (
+            f"{req.role}, {req.location}"
+            if isinstance(req, HiringRequest)
+            else "Data Analyst, Bangalore"
+        )
+        outcome = resume_run(
+            demo_graph,
+            demo_tid,
+            [answer_hint for _ in outcome.questions],
+            on_node_update=on_node_update,
+            max_concurrency=resources.settings.analyse_max_concurrency,
+        )
+    config = {"configurable": {"thread_id": demo_tid}}
+    patch: dict[str, Any] = {"run_notes": demo_notes}
+    brief = outcome.state.get("brief")
+    if isinstance(brief, MarketBrief):
+        updated_notes = [*brief.run_notes.notes, *demo_notes]
+        updated_brief = brief.model_copy(
+            update={
+                "run_notes": brief.run_notes.model_copy(update={"notes": updated_notes}),
+            }
+        )
+        patch["brief"] = updated_brief
+    demo_graph.update_state(config, patch)
+    mark_demo_thread(resources, demo_tid)
+    return demo_tid
 
 
 def format_friendly_error(
@@ -488,6 +674,11 @@ def format_friendly_error(
             "Required Adzuna credentials are missing for live mode. "
             "Configure ADZUNA_APP_ID and ADZUNA_APP_KEY or switch to replay mode."
         )
+    if "adzuna" in lowered and any(
+        marker in lowered
+        for marker in ("429", "rate limit", "rate_limited", "cap reached", "usage")
+    ):
+        return "Live job data is temporarily unavailable. Please try again later."
     if "budgetexceeded" in lowered or "budget" in lowered or "quota" in lowered or "429" in lowered:
         return (
             "LLM call budget or daily quota was reached before completing the analysis. "

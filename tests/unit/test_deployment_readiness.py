@@ -2,22 +2,37 @@
 
 from __future__ import annotations
 
+import logging
 import tomllib
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import app as scout_app
+import httpx
 import pytest
+import respx
 from streamlit.testing.v1 import AppTest
-from tests.unit.test_app_hitl import _build_fake_ui_resources
+from tests.unit.test_app_hitl import (
+    _build_fake_ui_resources,
+    _make_software_engineer_postings,
+)
 
+from scout.agent.tools import ToolRuntimeContext, make_search_jobs_tool
 from scout.config import Settings
+from scout.infra.jobs.adzuna import AdzunaProvider
+from scout.infra.jobs.base import ProviderRateLimited, SearchResult
+from scout.infra.jobs.cache import AdzunaCallBudget, AdzunaDiskCache
+from scout.infra.llm_gateway import LLMGateway, _record_daily_call
 from scout.ui_helpers import (
     apply_deployed_mode_policy,
     bridge_streamlit_secrets,
+    build_ui_resources,
     extract_settings_secrets,
     format_friendly_error,
     set_ui_resource_factory,
+    try_claim_total_run,
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -33,8 +48,12 @@ def _reset_ui_and_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         "DEPLOYED",
         "ALLOW_LIVE_JOBS",
         "APP_PASSCODE",
+        "APP_MAX_RUNS",
+        "APP_MAX_TOTAL_RUNS",
         "JOBS_MODE",
         "GEMINI_API_KEY",
+        "ADZUNA_APP_ID",
+        "ADZUNA_APP_KEY",
         "_SCOUT_TEST_CUSTOM",
     ):
         monkeypatch.delenv(key, raising=False)
@@ -215,3 +234,366 @@ def test_deployed_missing_secrets_gives_friendly_message_with_no_paths_or_keys(
     assert "traceback" not in rendered_errors.lower()
     assert "b:\\" not in rendered_errors.lower()
     assert "c:\\" not in rendered_errors.lower()
+
+
+def test_deployed_live_path_uses_live_adzuna_and_enforces_passcode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # 1. Real build_ui_resources in deployed live mode builds AdzunaProvider(live) + LLMGateway
+    monkeypatch.setenv("DEPLOYED", "true")
+    monkeypatch.setenv("ALLOW_LIVE_JOBS", "true")
+    monkeypatch.setenv("JOBS_MODE", "live")
+    monkeypatch.setenv("APP_PASSCODE", "live-pass-42")
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaFakeLiveKey999")
+    monkeypatch.setenv("ADZUNA_APP_ID", "adzuna_id_999")
+    monkeypatch.setenv("ADZUNA_APP_KEY", "adzuna_key_999")
+    monkeypatch.setenv("CACHE_DIR", str(tmp_path / "missing_cache"))
+
+    real_res = build_ui_resources()
+    assert isinstance(real_res.provider, AdzunaProvider)
+    assert real_res.provider._mode == "live"
+    assert isinstance(real_res.gateway, LLMGateway)
+    assert real_res.settings.jobs_mode == "live"
+
+    # 2. AppTest end-to-end with live AdzunaProvider subclass (fake transport) and fake LLM
+    class _FakeLiveAdzunaProvider(AdzunaProvider):
+        def __init__(self) -> None:
+            super().__init__(
+                app_id="adzuna_id_999",
+                app_key="adzuna_key_999",
+                mode="live",
+                disk_cache=None,
+                call_budget=None,
+            )
+            self.calls: list[dict[str, Any]] = []
+
+        def search(self, **kwargs: Any) -> SearchResult:
+            self.calls.append(kwargs)
+            return SearchResult(
+                count=35,
+                postings=_make_software_engineer_postings(),
+                replayed_from_cache=False,
+            )
+
+    live_provider = _FakeLiveAdzunaProvider()
+    res, gw = _build_fake_ui_resources(app_passcode="live-pass-42")
+    res.provider = live_provider
+    res.settings = Settings(
+        _env_file=None,
+        deployed=True,
+        allow_live_jobs=True,
+        jobs_mode="live",
+        app_passcode="live-pass-42",
+        gemini_api_key="AIzaFakeLiveKey999",
+        adzuna_app_id="adzuna_id_999",
+        adzuna_app_key="adzuna_key_999",
+        cache_dir=tmp_path / "missing_cache",
+    )
+    from scout.agent.graph import GraphDeps, build_graph, make_checkpointer
+
+    res.graph = build_graph(
+        GraphDeps(
+            settings=res.settings,
+            llm_gateway=gw,
+            jobs_provider=live_provider,
+            call_budget=None,
+        ),
+        checkpointer=make_checkpointer(),
+    )
+    set_ui_resource_factory(lambda: res)
+
+    at = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at.run()
+    assert not at.exception
+    # Passcode required before access
+    assert not any(b.label == "Run analysis" for b in at.button)
+
+    pass_input = next(ti for ti in at.sidebar.text_input if "passcode" in ti.label.lower())
+    pass_input.set_value("live-pass-42").run()
+    assert not at.exception
+    sidebar_text = "\n".join(t.value for t in at.sidebar.text)
+    assert "Jobs mode: live" in sidebar_text
+    assert "Live data: Adzuna" in sidebar_text
+    assert not any("deployed in replay mode" in i.value.lower() for i in at.info)
+    for secret in ("AIzaFakeLiveKey999", "adzuna_id_999", "adzuna_key_999", "live-pass-42"):
+        assert secret not in sidebar_text
+
+    at.text_input[0].set_value("Software Engineer, Austin")
+    next(b for b in at.button if b.label == "Run analysis").click().run()
+    assert not at.exception
+    assert len(live_provider.calls) >= 1
+    assert any("Summary" in m.value for m in at.markdown)
+
+
+@pytest.mark.parametrize("missing_key", ["GEMINI_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY"])
+def test_deployed_live_missing_credentials_shows_neutral_message_no_names_or_paths(
+    monkeypatch: pytest.MonkeyPatch, missing_key: str
+) -> None:
+    monkeypatch.chdir(_ROOT)
+    for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY"):
+        monkeypatch.setenv(k, "")
+
+    at = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at.secrets["DEPLOYED"] = "true"
+    at.secrets["ALLOW_LIVE_JOBS"] = "true"
+    at.secrets["JOBS_MODE"] = "live"
+    at.secrets["APP_PASSCODE"] = "live-pass-cred"
+    if missing_key != "GEMINI_API_KEY":
+        at.secrets["GEMINI_API_KEY"] = "AIzaSecretValueNotLeaked"
+    if missing_key != "ADZUNA_APP_ID":
+        at.secrets["ADZUNA_APP_ID"] = "idSecretNotLeaked"
+    if missing_key != "ADZUNA_APP_KEY":
+        at.secrets["ADZUNA_APP_KEY"] = "keySecretNotLeaked"
+
+    at.run()
+    assert not at.exception
+    pass_input = next(ti for ti in at.sidebar.text_input if "passcode" in ti.label.lower())
+    pass_input.set_value("live-pass-cred").run()
+    assert not at.exception
+    assert len(at.error) >= 1
+    err_text = "\n".join(e.value for e in at.error)
+    assert "credentials" in err_text.lower()
+    for forbidden in (
+        "gemini_api_key",
+        "google_api_key",
+        "adzuna_app_id",
+        "adzuna_app_key",
+        "aizasecretvaluenotleaked",
+        "idsecretnotleaked",
+        "keysecretnotleaked",
+        ".env",
+        "secrets.toml",
+        "b:\\",
+        "c:\\",
+        "/home/",
+    ):
+        assert forbidden not in err_text.lower()
+    run_btn = next(b for b in at.button if b.label == "Run analysis")
+    assert run_btn.disabled
+
+
+def test_process_wide_cap_app_max_total_runs_enforced_and_thread_safe() -> None:
+    res, gw = _build_fake_ui_resources(app_max_runs=5, app_passcode="cap-pass")
+    res.settings = res.settings.model_copy(update={"deployed": True, "app_max_total_runs": 1})
+
+    # Thread-safe atomic counter check across concurrent threads
+    res_conc, _ = _build_fake_ui_resources()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(lambda _: try_claim_total_run(res_conc, 3), range(16)))
+    assert outcomes.count(True) == 3
+    assert res_conc.total_runs == 3
+
+    # AppTest across two independent browser sessions sharing the same cached ScoutUIResources
+    set_ui_resource_factory(lambda: res)
+    at1 = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at1.run()
+    next(ti for ti in at1.sidebar.text_input if "passcode" in ti.label.lower()).set_value(
+        "cap-pass"
+    ).run()
+    assert any("Demo runs remaining: 1 / 1" in t.value for t in at1.sidebar.text)
+
+    at1.text_input[0].set_value("Software Engineer, Austin")
+    next(b for b in at1.button if b.label == "Run analysis").click().run()
+    assert not at1.exception
+    calls_after_first = gw.total_calls
+    assert calls_after_first > 0
+    assert any("Demo runs remaining: 0 / 1" in t.value for t in at1.sidebar.text)
+    assert any("this demo has reached its usage limit" in w.value.lower() for w in at1.warning)
+
+    # Fresh session on same server process sees cap reached and invokes zero graph calls
+    at2 = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at2.run()
+    next(ti for ti in at2.sidebar.text_input if "passcode" in ti.label.lower()).set_value(
+        "cap-pass"
+    ).run()
+    assert any("Demo runs remaining: 0 / 1" in t.value for t in at2.sidebar.text)
+    assert any("this demo has reached its usage limit" in w.value.lower() for w in at2.warning)
+    assert next(b for b in at2.button if b.label == "Run analysis").disabled
+    assert gw.total_calls == calls_after_first
+
+
+def test_missing_and_unwritable_cache_dir_degrades_gracefully_without_paths(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    sample = {
+        "count": 2,
+        "results": [
+            {"id": "1", "title": "Data Analyst", "description": "SQL Python"},
+            {"id": "2", "title": "Data Analyst", "description": "SQL Power BI"},
+        ],
+    }
+
+    # 1. Missing .cache/ directory starts and completes live search cleanly
+    absent_cache = tmp_path / "clean_clone" / ".cache"
+    assert not absent_cache.exists()
+    provider = AdzunaProvider(
+        app_id="clean_id",
+        app_key="clean_key",
+        mode="live",
+        disk_cache=AdzunaDiskCache(absent_cache),
+        call_budget=AdzunaCallBudget(absent_cache, cap=0),
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, json=sample)),
+    )
+    res_ok = provider.search(country="in", what="Data Analyst", where="Bangalore")
+    assert len(res_ok.postings) == 2
+
+    # 2. Unwritable cache directory (regular file blocking mkdir) degrades gracefully and logs
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        blocked_cache = tmp_path / "blocked_cache_secret_dir"
+        blocked_cache.write_text("not-a-directory", encoding="utf-8")
+        unwritable_budget = AdzunaCallBudget(blocked_cache, cap=5)
+        unwritable_provider = AdzunaProvider(
+            app_id="live_id_abc",
+            app_key="live_key_xyz",
+            mode="live",
+            disk_cache=AdzunaDiskCache(blocked_cache),
+            call_budget=unwritable_budget,
+            transport=httpx.MockTransport(lambda req: httpx.Response(200, json=sample)),
+        )
+        res_unwritable = unwritable_provider.search(
+            country="in", what="Data Analyst", where="Bangalore"
+        )
+        daily_count = _record_daily_call(blocked_cache, warn_at=400)
+
+    assert len(res_unwritable.postings) == 2
+    assert unwritable_budget.used() == 1
+    assert daily_count >= 1
+    assert len(caplog.records) >= 2
+    assert "blocked_cache_secret_dir" not in caplog.text
+    assert "live_id_abc" not in caplog.text
+    assert "live_key_xyz" not in caplog.text
+
+
+def test_deployed_failure_ux_and_show_demo_data_fixture_fallback(
+    tmp_path: Path,
+) -> None:
+    from scout.agent.graph import GraphDeps, build_graph, make_checkpointer
+
+    class _RateLimitedLiveProvider:
+        def reset_run_state(self) -> None:
+            return None
+
+        def search(self, **kwargs: Any) -> SearchResult:
+            raise ProviderRateLimited("Adzuna HTTP 429 rate limited")
+
+    # 1. Non-deployed failure shows friendly message, distinct from "no results", NO demo button
+    res_local, _ = _build_fake_ui_resources()
+    res_local.provider = _RateLimitedLiveProvider()
+    res_local.graph = build_graph(
+        GraphDeps(
+            settings=res_local.settings,
+            llm_gateway=res_local.gateway,
+            jobs_provider=res_local.provider,
+            call_budget=None,
+        ),
+        checkpointer=make_checkpointer(),
+    )
+    set_ui_resource_factory(lambda: res_local)
+
+    at_local = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at_local.run()
+    at_local.text_input[0].set_value("Software Engineer, Austin")
+    next(b for b in at_local.button if b.label == "Run analysis").click().run()
+    assert not at_local.exception
+    local_errors = "\n".join(e.value for e in at_local.error)
+    assert "Live job data is temporarily unavailable. Please try again later." in local_errors
+    assert "no sufficient results" not in local_errors.lower()
+    assert "traceback" not in local_errors.lower()
+    assert not any(b.label == "Show demo data" for b in at_local.button)
+
+    # 2. Deployed-live failure shows unavailable message + "Show demo data" -> FixtureProvider
+    scout_app.clear_ui_cache()
+    res_dep, gw_dep = _build_fake_ui_resources(app_passcode="dep-demo-pass")
+    res_dep.provider = _RateLimitedLiveProvider()
+    res_dep.settings = Settings(
+        _env_file=None,
+        deployed=True,
+        allow_live_jobs=True,
+        jobs_mode="live",
+        app_passcode="dep-demo-pass",
+        gemini_api_key="AIzaDemoPassKey",
+        adzuna_app_id="demo_id",
+        adzuna_app_key="demo_key",
+        cache_dir=tmp_path / "dep_cache",
+    )
+    res_dep.graph = build_graph(
+        GraphDeps(
+            settings=res_dep.settings,
+            llm_gateway=gw_dep,
+            jobs_provider=res_dep.provider,
+            call_budget=None,
+        ),
+        checkpointer=make_checkpointer(),
+    )
+    set_ui_resource_factory(lambda: res_dep)
+
+    at_dep = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at_dep.run()
+    next(ti for ti in at_dep.sidebar.text_input if "passcode" in ti.label.lower()).set_value(
+        "dep-demo-pass"
+    ).run()
+    at_dep.text_input[0].set_value("Software Engineer, Austin")
+    next(b for b in at_dep.button if b.label == "Run analysis").click().run()
+    assert not at_dep.exception
+    dep_errors = "\n".join(e.value for e in at_dep.error)
+    assert "Live job data is temporarily unavailable. Please try again later." in dep_errors
+    demo_btn = next(b for b in at_dep.button if b.label == "Show demo data")
+    demo_btn.click().run()
+    assert not at_dep.exception
+    all_text = "\n".join(
+        [w.value for w in at_dep.warning]
+        + [m.value for m in at_dep.markdown]
+        + [c.value for c in at_dep.caption]
+    )
+    assert "DEMO DATA, not live" in all_text
+    assert any("Summary" in m.value for m in at_dep.markdown)
+
+
+def test_live_mode_httpx_exceptions_and_logs_scrub_secrets_ids_and_paths(
+    caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    secret_id = "adzuna_id_secret_77"
+    secret_key = "key/with+special=77"
+    secret_gemini = "AIzaLiveSecret77"
+    provider = AdzunaProvider(
+        app_id=secret_id,
+        app_key=secret_key,
+        mode="live",
+        retries=0,
+        disk_cache=AdzunaDiskCache(tmp_path / "absent"),
+        call_budget=AdzunaCallBudget(tmp_path / "absent", cap=0),
+    )
+
+    caplog.set_level(logging.INFO)
+    caplog.clear()
+    with respx.mock() as mock:
+        mock.get("https://api.adzuna.com/v1/api/jobs/in/search/1").mock(
+            side_effect=httpx.ConnectError(
+                "GET https://api.adzuna.com/v1/api/jobs/in/search/1"
+                "?app_id=adzuna_id_secret_77&app_key=key%2Fwith%2Bspecial%3D77 "
+                r"failed reading C:\Users\alice\.env"
+            )
+        )
+        ctx = ToolRuntimeContext(expected_country="in", max_api_calls=2)
+        search_tool = make_search_jobs_tool(provider, ctx)
+        msg = search_tool.invoke(
+            {
+                "name": "search_jobs",
+                "args": {"country": "in", "what": "Data Analyst", "where": "Bangalore"},
+                "id": "scrub_1",
+                "type": "tool_call",
+            }
+        )
+
+    friendly = format_friendly_error(
+        msg.content,
+        secrets_to_scrub=(secret_id, secret_key, secret_gemini),
+    )
+    for corpus in (msg.content, friendly, caplog.text):
+        assert secret_id not in corpus
+        assert secret_key not in corpus
+        assert "key%2Fwith%2Bspecial%3D77" not in corpus
+        assert secret_gemini not in corpus
+        assert "C:\\Users" not in corpus
+        assert "?app_id" not in corpus

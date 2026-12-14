@@ -9,6 +9,8 @@ from typing import Any
 from scout.infra.jobs.adzuna import map_adzuna_response
 from scout.infra.jobs.base import ProviderError, SearchResult
 
+_DEFAULT_FIXTURES_DIR = Path(__file__).resolve().parents[4] / "tests" / "fixtures"
+
 
 class FixtureProvider:
     """Serves trimmed raw Adzuna JSON fixtures from disk without network I/O."""
@@ -24,7 +26,7 @@ class FixtureProvider:
         if country_files is not None:
             self._country_files = {k.lower(): v for k, v in country_files.items()}
         else:
-            root = fixtures_dir or Path("tests/fixtures")
+            root = fixtures_dir or _DEFAULT_FIXTURES_DIR
             self._country_files = {
                 "in": root / "adzuna_in_sample.json",
                 "us": root / "adzuna_us_sample.json",

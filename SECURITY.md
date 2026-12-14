@@ -11,9 +11,10 @@
 
 ## 2. Error-Message Key Redaction
 
-- `httpx` HTTP exceptions can include full request URLs with `app_id` and `app_key` query parameters.
-- `AdzunaProvider._fetch_live` explicitly replaces both secrets with `<REDACTED>` before raising `ProviderError`.
-- `search_jobs` catches all provider errors and returns structured JSON error strings without credentials.
+- **Error-Message & Log Key Redaction (`httpx`, `adzuna.py`, `tools.py`, `ui_helpers.py`):**
+  - `httpx` request logs and HTTP exceptions can include full request URLs with `app_id` and `app_key` query parameters.
+  - `AdzunaProvider` sets `httpx`/`httpcore` loggers to `WARNING`, installs `_RedactingLogFilter` on `httpx`/`httpcore`/`scout` loggers, and scrubs raw + URL-encoded secrets, query strings, credential params, and Windows/POSIX paths via [`scrub_sensitive_text`](src/scout/domain/formatting.py) before raising `ProviderError`.
+  - `search_jobs`, cache degradation warnings (`cache.py`, `llm_gateway.py`), and UI error banners (`format_friendly_error`) scrub secrets, IDs, query strings, and local paths so no credential or filesystem path leaks into state, UI, or logs.
 
 ## 3. Untrusted Job Posting Posture (Prompt Injection)
 
@@ -48,11 +49,17 @@ Job titles, company names, locations, and descriptions from Adzuna are untrusted
 - **Streamlit UI HTML & session safeguards (`app.py` & `src/scout/ui_helpers.py`):**
   - `unsafe_allow_html=True` is permitted ONLY for loading our static stylesheet (`assets/theme.css`) and returning hardcoded `<span class="scout-chip ...">` enum strings from `confidence_chip_html()` (`"High" | "Medium" | "Low"`). All LLM- and posting-derived strings render strictly via default safe `st.markdown(...)` / `st.caption(...)` (enforced via AST test in `tests/unit/test_ui_helpers.py`).
   - `APP_MAX_RUNS` (default `5`) caps runs per browser session, `is_running` session flags plus a process-level per-`thread_id` lock (`ScoutUIResources.active_threads` + `acquire_thread_flight`) prevent duplicate submissions when refreshing a running thread in a single-process server, `?thread_id=` URL query parameters are allowlist-validated (`normalize_thread_id_param`: `^[A-Za-z0-9_-]{1,64}$`), and optional `APP_PASSCODE` enforces constant-time (`hmac.compare_digest`) gating with early return before reading or rendering any checkpointer state. Note: the in-memory `active_threads` lock assumes a single-process Streamlit deployment (matching `MemorySaver`); multi-worker hosting would require an external lock store and persistent checkpointer.
-  - **Deployed-mode (`DEPLOYED=true`) guards (`app.py`, `src/scout/ui_helpers.py`):** refuses to render search forms or run analyses when `APP_PASSCODE` is unset/blank, forces `JOBS_MODE=replay` unless `ALLOW_LIVE_JOBS=true` (blocking live Adzuna spending on public demos), loads `.streamlit/secrets.toml` (git-ignored; templated via `.streamlit/secrets.toml.example`) into unset env vars cleanly via `bridge_streamlit_secrets()`, and scrubs configured secrets, query strings, and local Windows/POSIX file paths inside `format_friendly_error()` so tracebacks/keys/paths never surface in the browser.
+  - **Deployed-mode (`DEPLOYED=true`) guards, live quotas & key isolation (`app.py`, `src/scout/ui_helpers.py`):**
+    - Mandatory constant-time `APP_PASSCODE` (`has_configured_passcode`) blocks all forms and runs unless unlocked (passcode shared privately, never committed).
+    - Deployed-live mode (`DEPLOYED=true`, `ALLOW_LIVE_JOBS=true`, `JOBS_MODE=live`) validates upfront that all three live API credentials are configured without printing key names, secret values, or file paths (`has_deployed_live_credentials`), and uses dedicated cloud API keys separate from local developer credentials so quotas or revocations stay isolated.
+    - Enforces both per-session (`APP_MAX_RUNS`) and atomic process-wide (`APP_MAX_TOTAL_RUNS`, thread-safe in `ScoutUIResources`, resetting when Community Cloud restarts/sleeps) caps alongside `MAX_API_CALLS_PER_RUN` / `MAX_LLM_CALLS_PER_RUN` to limit public quota exposure.
+    - Forces `JOBS_MODE=replay` unless `ALLOW_LIVE_JOBS=true`; on rate-limit/usage or total Adzuna failures displays `"Live job data is temporarily unavailable. Please try again later."` with zero tracebacks and optional `Show demo data` recovery via committed `FixtureProvider` labeled `"DEMO DATA, not live"`.
+    - `.streamlit/secrets.toml` is git-ignored (templated via `.streamlit/secrets.toml.example`) and bridged into unset env vars cleanly via `bridge_streamlit_secrets()`.
+- **Missing or unwritable Cloud `.cache/` resilience (`cache.py`, `llm_gateway.py`):** missing `.cache/` initializes seamlessly on demand; unwritable filesystem mounts fall back cleanly to thread-safe in-memory counters (`_memory_used`, `_FALLBACK_DAILY_COUNT`) and warn without logging directory paths or keys.
 - Persisted call counters (`.cache/llm_calls.json` guarded by `_DAILY_COUNTER_LOCK`, warning at `400`; `.cache/adzuna_calls.json` supporting `ADZUNA_CALL_CAP=0` uncapped tracking or optional strict pending-activation cap `17`) and recorded Adzuna responses (`.cache/adzuna/`, always recorded on `--jobs-mode live` calls) live under `.cache/` (git-ignored). Generated run outputs (`outputs/`, except checked-in `samples/`) and internal docs (`*PROJECT_PLAN*.md`, `DESIGN-supabase.md`) are also git-ignored.
 - `FixtureProvider` serves only small, hand-trimmed sample files under `tests/fixtures/` with tracking query parameters (`adref`, signed `redirect_url`s) removed.
-- Dependencies are pinned in `pyproject.toml`.
-- **Deployment risk:** Exposing the Streamlit UI publicly without enabling `APP_PASSCODE` and lowering `APP_MAX_RUNS` would allow anonymous users to consume shared daily Gemini and Adzuna quotas.
+- Dependencies are pinned in `pyproject.toml` and `requirements.txt`.
+- **Deployment risk:** Exposing live Adzuna and Gemini credentials publicly without `APP_PASSCODE` and process/session run caps (`APP_MAX_TOTAL_RUNS`, `APP_MAX_RUNS`) would risk rapid quota exhaustion; passcodes should be rotated whenever demo audiences change.
 
 ## 6. Third-Party Data & Design Attribution (Adzuna Terms & UI Design)
 

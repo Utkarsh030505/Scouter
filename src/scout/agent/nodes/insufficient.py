@@ -16,6 +16,21 @@ from scout.domain.schemas import (
 )
 from scout.render import render_brief_markdown
 
+_USAGE_OR_RATE_ERROR_MARKERS = (
+    "rate_limited",
+    "429",
+    "402",
+    "403",
+    "cap reached",
+    "usage limit",
+    "quota",
+)
+
+
+def _has_usage_or_rate_error(errors: list[str]) -> bool:
+    joined = " ".join(errors).lower()
+    return any(marker in joined for marker in _USAGE_OR_RATE_ERROR_MARKERS)
+
 
 def insufficient(state: ScoutState) -> dict[str, Any]:
     """Build an honest insufficient_data brief covering country, outage, and zero-match cases."""
@@ -43,18 +58,19 @@ def insufficient(state: ScoutState) -> dict[str, Any]:
             f"Target country '{cc_clean}' is outside Adzuna's supported markets "
             f"({SUPPORTED_COUNTRIES})."
         )
-    elif unique == 0 and errors:
+    elif (unique == 0 and errors) or (errors and _has_usage_or_rate_error(errors)):
         note = (
-            f"Data source unavailable: all {len(errors)} job-search call(s) failed "
+            f"Data source unavailable: {len(errors)} job-search call(s) failed "
             f"({'; '.join(errors[:2])})."
         )
         summary = (
-            f"Data source unavailable: all job-search API calls failed for {role} in {location}, "
-            "so no job postings could be retrieved. Try again later or verify network and API "
+            f"Data source unavailable: job-search API calls failed for {role} in {location}, "
+            "so live job data could not be retrieved. Try again later or verify API "
             "quotas."
         )
         outlook_reason = (
-            f"Data source unavailable across {len(errors)} failed API call(s); 0 postings fetched."
+            f"Data source unavailable across {len(errors)} failed API call(s); "
+            f"{unique} postings fetched."
         )
     else:
         note = (

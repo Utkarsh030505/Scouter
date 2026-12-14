@@ -1,6 +1,6 @@
 # Deploying Talent Market Scout to Streamlit Community Cloud
 
-This guide documents deploying `app.py` on **Streamlit Community Cloud** (`https://share.streamlit.io`).
+This guide documents deploying `app.py` in **live mode** (real Gemini + Adzuna results on every search) on **Streamlit Community Cloud** (`https://share.streamlit.io`).
 
 ---
 
@@ -12,7 +12,7 @@ This guide documents deploying `app.py` on **Streamlit Community Cloud** (`https
 
 ---
 
-## 2. Deployment Steps (`share.streamlit.io`)
+## 2. Live Deployment Steps (`share.streamlit.io`)
 
 1. Ensure [`requirements.txt`](../requirements.txt) is committed at the repository root (contains pinned runtime + Streamlit UI dependencies matching [`pyproject.toml`](../pyproject.toml), plus `-e .`).
 2. Sign in to `https://share.streamlit.io` and click **Create app** -> **Yup, I have an app**.
@@ -23,21 +23,7 @@ This guide documents deploying `app.py` on **Streamlit Community Cloud** (`https
    - **App URL (optional):** choose a clean public subdomain (`https://<your-app-slug>.streamlit.app`)
 4. Open **Advanced settings...** and configure:
    - **Python version:** select `3.13` (or `3.14` if listed)
-   - **Secrets:** paste the contents of [`.streamlit/secrets.toml.example`](../.streamlit/secrets.toml.example) with your real secrets filled in (do **not** commit `.streamlit/secrets.toml`; it is git-ignored):
-
-     ```toml
-     DEPLOYED = "true"
-     APP_PASSCODE = "choose-a-strong-passcode"
-     APP_MAX_RUNS = "5"
-     JOBS_MODE = "replay"
-     ALLOW_LIVE_JOBS = "false"
-     GEMINI_API_KEY = "your-gemini-api-key"
-     GEMINI_MODEL = "gemini-3.5-flash-lite"
-     ADZUNA_APP_ID = ""
-     ADZUNA_APP_KEY = ""
-     REVIEW_PLAN = "false"
-     ```
-
+   - **Secrets:** paste the complete secrets configuration from [`.streamlit/secrets.toml.example`](../.streamlit/secrets.toml.example) using **dedicated** API keys and a strong passcode (never commit `.streamlit/secrets.toml`; it is git-ignored).
 5. Click **Save**, then **Deploy**.
 
 > [!NOTE]
@@ -45,45 +31,80 @@ This guide documents deploying `app.py` on **Streamlit Community Cloud** (`https
 
 ---
 
-## 3. How Deployed Mode Protects Quotas & Replay Cache Caveat
+## 3. Complete Secrets List
 
-When `DEPLOYED = "true"` is active:
-- **Passcode gate required:** `app.py` refuses to render the search form or run analysis unless `APP_PASSCODE` is non-empty in secrets and verified in the sidebar (`hmac.compare_digest`). No thread state or brief is rendered before authentication.
-- **Replay forced by default:** Even if `JOBS_MODE = "live"` is configured, `app.py` and `build_ui_resources()` force `jobs_mode = "replay"` (and display a visible replay-mode banner) unless `ALLOW_LIVE_JOBS = "true"` is explicitly set in secrets.
-- **No leaked paths, keys, or tracebacks:** `format_friendly_error()` scrubs secret values, URL query strings, and local Windows/POSIX file paths, and replaces missing-credential exceptions (`GEMINI_API_KEY`, `ADZUNA_*`) with neutral messages.
+Copy from [`.streamlit/secrets.toml.example`](../.streamlit/secrets.toml.example) into **App settings -> Secrets**:
 
-> [!IMPORTANT]
-> **Fresh-container replay caveat:** `.cache/` is git-ignored. On a brand-new Community Cloud container in forced `replay` mode (`ALLOW_LIVE_JOBS = "false"`), no `.cache/adzuna/*.json` files exist on disk yet, so search calls will report cleanly that cached postings are unavailable unless you set `ALLOW_LIVE_JOBS = "true"` + `JOBS_MODE = "live"` with `ADZUNA_APP_ID`/`ADZUNA_APP_KEY` (and recommended `MAX_API_CALLS_PER_RUN`, `ADZUNA_CALL_CAP`).
+```toml
+# Deployed-mode safety guards
+DEPLOYED = "true"
+ALLOW_LIVE_JOBS = "true"
+JOBS_MODE = "live"
+APP_PASSCODE = "replace-with-strong-passcode"
+APP_MAX_RUNS = "5"
+APP_MAX_TOTAL_RUNS = "25"
+
+# Required API credentials in deployed-live mode (use separate keys from local dev)
+GEMINI_API_KEY = "replace-with-dedicated-gemini-api-key"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_MAX_RPM = "12"
+MAX_LLM_CALLS_PER_RUN = "20"
+
+ADZUNA_APP_ID = "replace-with-dedicated-adzuna-app-id"
+ADZUNA_APP_KEY = "replace-with-dedicated-adzuna-app-key"
+MAX_API_CALLS_PER_RUN = "12"
+API_CALLS_PER_ATTEMPT = "4,3,3"
+ADZUNA_CALL_CAP = "0"
+ADZUNA_PROVIDER_RETRIES = "2"
+
+# Optional B3 search-plan review pause
+REVIEW_PLAN = "false"
+```
+
+### Normal vs Strict Profile (Adzuna Quotas)
+
+| Setting | Normal Profile (Active Key) | Strict Profile (Pending-Activation 25-Call Key) |
+| --- | --- | --- |
+| `MAX_API_CALLS_PER_RUN` | `"12"` | `"4"` |
+| `API_CALLS_PER_ATTEMPT` | `"4,3,3"` | `"2,1,1"` |
+| `ADZUNA_CALL_CAP` | `"0"` (uncapped; counter logs usage) | `"17"` (leaves reserve before hard 25 limit) |
+| `ADZUNA_PROVIDER_RETRIES` | `"2"` | `"0"` |
+| `APP_MAX_TOTAL_RUNS` | e.g. `"25"` (or `"0"` uncapped) | e.g. `"3"`–`"4"` |
 
 ---
 
-## 4. Waking a Sleeping App
+## 4. Deployed-Mode Protections, Ephemeral Storage & Fallback UX
+
+When `DEPLOYED = "true"` is configured:
+- **Mandatory passcode gate:** `app.py` refuses to render the search form or run analysis unless `APP_PASSCODE` is set and verified (`hmac.compare_digest`). Share the passcode privately with reviewers/interviewers rather than publishing it in git or README.
+- **Required credentials check:** When `DEPLOYED = "true"`, `ALLOW_LIVE_JOBS = "true"`, and `JOBS_MODE = "live"` are active, `app.py` requires all three of `GEMINI_API_KEY`, `ADZUNA_APP_ID`, and `ADZUNA_APP_KEY`. If any credential is missing, a neutral error appears (never printing key names, secret values, or file paths) and runs stay blocked.
+- **Process-wide and per-session run caps (`APP_MAX_RUNS`, `APP_MAX_TOTAL_RUNS`):** Each browser session is capped at `APP_MAX_RUNS` (default `5`), and the cached process shares a thread-safe `APP_MAX_TOTAL_RUNS` counter (`0` = unlimited). Once reached, the sidebar reads `0 / <cap>`, `"This demo has reached its usage limit"` appears, and no further runs execute.
+- **Ephemeral filesystem & cap reset caveat:** Community Cloud containers start cleanly with **no `.cache/` directory** and use **ephemeral storage**. Both `AdzunaDiskCache` / `AdzunaCallBudget` and `_record_daily_call` degrade cleanly to in-memory tracking if `.cache/` is absent or unwritable (logging warnings without paths or secrets). **Caveat:** `APP_MAX_TOTAL_RUNS`, `MemorySaver` conversation threads, and `.cache/` reset back to zero whenever the app sleeps, restarts, or redeploys.
+- **Replay safety default:** If `ALLOW_LIVE_JOBS` is omitted or `"false"`, `apply_deployed_mode_policy()` forces `JOBS_MODE = "replay"` and shows a replay banner so live keys cannot be spent unintentionally.
+- **Adzuna failure UX & `"Show demo data"` fallback:** When Adzuna returns a rate-limit/usage error (`429`, `402`, `403`, call cap reached) or all search calls fail, `app.py` shows `"Live job data is temporarily unavailable. Please try again later."` (distinct from `"no results"`, zero tracebacks/keys/paths). Only when `DEPLOYED = "true"` is active, a **`Show demo data`** secondary button reruns cleanly against committed [`FixtureProvider`](../src/scout/infra/jobs/fixture.py) fixtures and banners the result page **`DEMO DATA, not live`**.
+- **Log & error secret scrubbing:** `AdzunaProvider` disables `httpx`/`httpcore` INFO request logging and attaches a redacting log filter alongside `scrub_sensitive_text()` so keys, app IDs, `?app_key=` query strings, and local file paths never surface in UI messages or logs.
+
+---
+
+## 5. Waking a Sleeping App
 
 - Public apps on Community Cloud go to sleep after ~7 days without traffic.
 - Visitors opening a sleeping app URL see a `"This app has gone to sleep due to inactivity"` prompt with **"Yes, get this app back up!"**; clicking it restarts the container within ~30–60 seconds.
-- Because [`MemorySaver`](../src/scout/agent/graph.py), [`ScoutUIResources.active_threads`](../src/scout/ui_helpers.py), and the client-side rate limiter live in process memory, sleeping/rebooting resets in-flight or paused `?thread_id=` runs back to idle cleanly.
-
----
-
-## 5. Quota Policy
-
-- **Access & session cap:** Require `APP_PASSCODE` whenever `DEPLOYED = "true"`, keep `APP_MAX_RUNS = 5` (or lower, e.g. `2`–`3` for wide demos).
-- **Adzuna:** Keep `ALLOW_LIVE_JOBS = "false"` (`JOBS_MODE = "replay"`) for public demos. If enabling live queries (`ALLOW_LIVE_JOBS = "true"`), pair with strict per-run limits (`MAX_API_CALLS_PER_RUN = "4"`, `API_CALLS_PER_ATTEMPT = "2,1,1"`) or an explicit `ADZUNA_CALL_CAP`.
-- **Gemini:** Client-side `GEMINI_MAX_RPM = "12"` paces batches (~5s between calls), `MAX_LLM_CALLS_PER_RUN = "20"` caps per-run calls, and `.cache/llm_calls.json` logs a warning at `GEMINI_DAILY_WARN_THRESHOLD = 400`.
+- Because [`MemorySaver`](../src/scout/agent/graph.py), [`ScoutUIResources.active_threads`](../src/scout/ui_helpers.py), [`ScoutUIResources.total_runs`](../src/scout/ui_helpers.py), and the client-side rate limiter live in process memory, sleeping/rebooting resets in-flight `?thread_id=` runs and `APP_MAX_TOTAL_RUNS` back to `0`.
 
 ---
 
 ## 6. Key Rotation
 
 To rotate `GEMINI_API_KEY`, `ADZUNA_APP_ID` / `ADZUNA_APP_KEY`, or `APP_PASSCODE`:
-1. Generate the new credential in Google AI Studio or Adzuna Developer Portal (keep the old key active briefly if avoiding downtime, or delete immediately for suspected compromise).
+1. Generate the new credential in Google AI Studio or Adzuna Developer Portal (keep a separate credential specifically for the deployed app so local revocations do not break the demo, and vice versa).
 2. In `share.streamlit.io`, open **App menu (⋮) -> Settings -> Secrets**, replace the key or `APP_PASSCODE`, and click **Save**.
-3. Open **App menu (⋮) -> Reboot app** so `@st.cache_resource` rebuilds [`ScoutUIResources`](../src/scout/ui_helpers.py) with the updated environment variables.
+3. Open **App menu (⋮) -> Reboot app** so `@st.cache_resource` rebuilds [`ScoutUIResources`](../src/scout/ui_helpers.py) with updated environment variables.
 4. Revoke the superseded key in the provider console once verified.
 
 ---
 
 ## 7. Taking the App Down
 
-- **Temporary pause / emergency credential shutoff:** Open **App settings -> Secrets**, clear `GEMINI_API_KEY` / `ADZUNA_APP_KEY` (or change `APP_PASSCODE`), save, and **Reboot app** (or remove the app from Community Cloud).
+- **Temporary pause / emergency credential shutoff:** Open **App settings -> Secrets**, clear `GEMINI_API_KEY` and `ADZUNA_APP_KEY` (or rotate `APP_PASSCODE`), save, and **Reboot app**.
 - **Permanent takedown:** In your Community Cloud workspace (`share.streamlit.io`), click **⋮ -> Delete app** to stop the container immediately and purge its runtime secrets store.

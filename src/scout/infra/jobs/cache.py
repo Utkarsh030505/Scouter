@@ -8,8 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import threading
 from pathlib import Path
 from typing import Any
+
+from scout.infra.jobs.base import ProviderRateLimited
+
+logger = logging.getLogger(__name__)
 
 
 def request_params_hash(params: dict[str, Any]) -> str:
@@ -25,6 +31,8 @@ class AdzunaCallBudget:
     def __init__(self, cache_dir: Path, cap: int) -> None:
         self._counter_path = cache_dir / "adzuna_calls.json"
         self._cap = max(0, int(cap))
+        self._lock = threading.Lock()
+        self._memory_used = 0
 
     @property
     def cap(self) -> int:
@@ -34,11 +42,24 @@ class AdzunaCallBudget:
     def is_capped(self) -> bool:
         return self._cap > 0
 
+    def _read_used_unlocked(self) -> int:
+        try:
+            if not self._counter_path.exists():
+                return self._memory_used
+            data = json.loads(self._counter_path.read_text(encoding="utf-8"))
+            disk_val = max(0, int(data.get("live_calls_used", 0)))
+            self._memory_used = max(self._memory_used, disk_val)
+            return self._memory_used
+        except (OSError, ValueError, TypeError) as exc:
+            logger.warning(
+                "Unable to read Adzuna call counter (%s); using in-memory count.",
+                type(exc).__name__,
+            )
+            return self._memory_used
+
     def used(self) -> int:
-        if not self._counter_path.exists():
-            return 0
-        data = json.loads(self._counter_path.read_text(encoding="utf-8"))
-        return int(data.get("live_calls_used", 0))
+        with self._lock:
+            return self._read_used_unlocked()
 
     def remaining(self) -> int | None:
         if not self.is_capped:
@@ -46,23 +67,32 @@ class AdzunaCallBudget:
         return max(0, self._cap - self.used())
 
     def ensure_available(self) -> None:
-        if self.is_capped and self.used() >= self._cap:
-            raise RuntimeError(
-                f"Adzuna live call cap reached ({self.used()}/{self._cap}); "
+        used = self.used()
+        if self.is_capped and used >= self._cap:
+            raise ProviderRateLimited(
+                f"Adzuna live call cap reached ({used}/{self._cap}); "
                 "use JOBS_MODE=replay or Fixtures."
             )
 
     def record_call(self) -> int | None:
-        """Increment persisted counter and return remaining calls before cap (None if uncapped)."""
-        self._counter_path.parent.mkdir(parents=True, exist_ok=True)
-        new_used = self.used() + 1
-        self._counter_path.write_text(
-            json.dumps({"live_calls_used": new_used, "cap": self._cap}, indent=2),
-            encoding="utf-8",
-        )
-        if not self.is_capped:
-            return None
-        return max(0, self._cap - new_used)
+        """Increment counter and return remaining calls before cap (None if uncapped)."""
+        with self._lock:
+            new_used = self._read_used_unlocked() + 1
+            self._memory_used = new_used
+            try:
+                self._counter_path.parent.mkdir(parents=True, exist_ok=True)
+                self._counter_path.write_text(
+                    json.dumps({"live_calls_used": new_used, "cap": self._cap}, indent=2),
+                    encoding="utf-8",
+                )
+            except OSError as exc:
+                logger.warning(
+                    "Unable to persist Adzuna call counter (%s); keeping in-memory count.",
+                    type(exc).__name__,
+                )
+            if not self.is_capped:
+                return None
+            return max(0, self._cap - new_used)
 
 
 class AdzunaDiskCache:
@@ -84,12 +114,16 @@ class AdzunaDiskCache:
         exclude_paths: set[Path] | None = None,
     ) -> tuple[dict[str, Any], Path] | None:
         path = self._file_for(params)
-        if not path.exists():
+        try:
+            if not path.exists():
+                return None
+            resolved = path.resolve()
+            if exclude_paths and resolved in exclude_paths:
+                return None
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError) as exc:
+            logger.warning("Unable to read Adzuna disk cache (%s).", type(exc).__name__)
             return None
-        resolved = path.resolve()
-        if exclude_paths and resolved in exclude_paths:
-            return None
-        record = json.loads(path.read_text(encoding="utf-8"))
         return record.get("response", record), resolved
 
     def load_country_page_fallback(
@@ -101,21 +135,29 @@ class AdzunaDiskCache:
         exclude_paths: set[Path] | None = None,
     ) -> tuple[dict[str, Any], Path] | None:
         """Fallback in replay mode: pick an unserved file for country/page, preferring `what`."""
-        if not self._dir.exists():
+        try:
+            if not self._dir.exists():
+                return None
+            prefix = f"{country.lower()}_p{int(page)}_"
+            matches = sorted(self._dir.glob(f"{prefix}*.json"))
+        except OSError as exc:
+            logger.warning("Unable to scan Adzuna disk cache (%s).", type(exc).__name__)
             return None
-        prefix = f"{country.lower()}_p{int(page)}_"
-        matches = sorted(self._dir.glob(f"{prefix}*.json"))
         if not matches:
             return None
 
         excluded = exclude_paths or set()
         candidates: list[tuple[Path, dict[str, Any]]] = []
         for path in matches:
-            resolved = path.resolve()
-            if resolved in excluded:
+            try:
+                resolved = path.resolve()
+                if resolved in excluded:
+                    continue
+                record = json.loads(path.read_text(encoding="utf-8"))
+                candidates.append((resolved, record))
+            except (OSError, ValueError, TypeError) as exc:
+                logger.warning("Skipping unreadable cached Adzuna file (%s).", type(exc).__name__)
                 continue
-            record = json.loads(path.read_text(encoding="utf-8"))
-            candidates.append((resolved, record))
 
         if not candidates:
             return None
@@ -138,11 +180,18 @@ class AdzunaDiskCache:
         resolved, record = candidates[0]
         return record.get("response", record), resolved
 
-    def save(self, params: dict[str, Any], response: dict[str, Any]) -> Path:
-        self._dir.mkdir(parents=True, exist_ok=True)
-        path = self._file_for(params)
-        path.write_text(
-            json.dumps({"query": params, "response": response}, indent=2),
-            encoding="utf-8",
-        )
-        return path
+    def save(self, params: dict[str, Any], response: dict[str, Any]) -> Path | None:
+        try:
+            self._dir.mkdir(parents=True, exist_ok=True)
+            path = self._file_for(params)
+            path.write_text(
+                json.dumps({"query": params, "response": response}, indent=2),
+                encoding="utf-8",
+            )
+            return path
+        except OSError as exc:
+            logger.warning(
+                "Unable to persist Adzuna disk cache (%s); continuing without disk write.",
+                type(exc).__name__,
+            )
+            return None

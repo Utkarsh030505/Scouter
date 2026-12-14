@@ -27,6 +27,7 @@ T = TypeVar("T", bound=BaseModel)
 
 _RETRY_DELAY_RE = re.compile(r"retry(?:\s+in|\s+after)?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*s", re.I)
 _DAILY_COUNTER_LOCK = threading.Lock()
+_FALLBACK_DAILY_COUNT: dict[str, Any] = {"date": "", "count": 0}
 _DAILY_QUOTA_MARKERS = (
     "perday",
     "per_day",
@@ -94,26 +95,41 @@ def _extract_retry_delay(exc: Exception) -> float | None:
 def _record_daily_call(cache_dir: Path, warn_at: int) -> int:
     """Persist daily Gemini call count in `.cache/llm_calls.json`, reset by date."""
     with _DAILY_COUNTER_LOCK:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        counter_path = cache_dir / "llm_calls.json"
         today = date.today().isoformat()
-        data = {"date": today, "count": 0}
-        if counter_path.exists():
-            try:
+        if _FALLBACK_DAILY_COUNT["date"] != today:
+            _FALLBACK_DAILY_COUNT["date"] = today
+            _FALLBACK_DAILY_COUNT["count"] = 0
+
+        counter_path = cache_dir / "llm_calls.json"
+        data = {"date": today, "count": int(_FALLBACK_DAILY_COUNT["count"])}
+        try:
+            if counter_path.exists():
                 loaded = json.loads(counter_path.read_text(encoding="utf-8"))
                 if loaded.get("date") == today:
-                    data["count"] = int(loaded.get("count", 0))
-            except (OSError, ValueError, TypeError):
-                pass
+                    data["count"] = max(data["count"], int(loaded.get("count", 0)))
+        except (OSError, ValueError, TypeError) as exc:
+            logger.warning(
+                "Unable to read daily Gemini call counter (%s); using in-memory count.",
+                type(exc).__name__,
+            )
+
         data["count"] += 1
-        counter_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        _FALLBACK_DAILY_COUNT["count"] = data["count"]
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            counter_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        except OSError as exc:
+            logger.warning(
+                "Unable to persist daily Gemini call counter (%s); keeping in-memory count.",
+                type(exc).__name__,
+            )
         if data["count"] >= warn_at:
             logger.warning(
                 "Daily Gemini call count reached %d (warning threshold %d).",
                 data["count"],
                 warn_at,
             )
-        return data["count"]
+        return int(data["count"])
 
 
 class LLMGateway:

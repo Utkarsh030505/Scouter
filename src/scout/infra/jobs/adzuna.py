@@ -12,11 +12,42 @@ from typing import Any
 import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from scout.domain.formatting import sanitize_url
+from scout.domain.formatting import sanitize_url, scrub_sensitive_text
 from scout.infra.jobs.base import ProviderError, ProviderRateLimited, SearchResult
 from scout.infra.jobs.cache import AdzunaCallBudget, AdzunaDiskCache
 
 logger = logging.getLogger(__name__)
+
+
+class _RedactingLogFilter(logging.Filter):
+    """Scrub secrets, query strings, and local file paths from emitted log records."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            rendered = record.getMessage()
+            scrubbed = scrub_sensitive_text(rendered)
+            if scrubbed != rendered:
+                record.msg = scrubbed
+                record.args = ()
+        except Exception:
+            pass
+        return True
+
+
+def _install_log_guards() -> None:
+    """Keep httpx/httpcore quiet below WARNING and attach redaction filters."""
+    guard = _RedactingLogFilter()
+    for name in ("httpx", "httpcore"):
+        net_logger = logging.getLogger(name)
+        net_logger.setLevel(logging.WARNING)
+        if not any(isinstance(f, _RedactingLogFilter) for f in net_logger.filters):
+            net_logger.addFilter(guard)
+    scout_logger = logging.getLogger("scout")
+    if not any(isinstance(f, _RedactingLogFilter) for f in scout_logger.filters):
+        scout_logger.addFilter(guard)
+
+
+_install_log_guards()
 
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -56,11 +87,7 @@ def _parse_datetime(value: Any) -> datetime | None:
 
 
 def _redact(text: str, secrets: tuple[str, ...]) -> str:
-    cleaned = text
-    for secret in secrets:
-        if secret:
-            cleaned = cleaned.replace(secret, "<REDACTED>")
-    return cleaned
+    return scrub_sensitive_text(text, secrets)
 
 
 def map_adzuna_response(
@@ -256,7 +283,8 @@ class AdzunaProvider:
 
         if self._cache is not None:
             saved_path = self._cache.save(cache_key_params, payload)
-            self._served_cache_paths.add(saved_path.resolve())
+            if saved_path is not None:
+                self._served_cache_paths.add(saved_path.resolve())
 
         return map_adzuna_response(payload, description_max_chars=self._description_max_chars)
 

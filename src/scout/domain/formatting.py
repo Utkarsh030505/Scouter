@@ -2,11 +2,36 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, quote_plus, urlsplit, urlunsplit
 
 if TYPE_CHECKING:
     from scout.domain.schemas import MarketStats
+
+
+_WIN_PATH_RE = re.compile(r"[A-Za-z]:\\[^\s'\"<>]+")
+_POSIX_PATH_RE = re.compile(r"(?<!\S)/(?:home|Users|app|mount|srv|tmp|var|etc|opt|mnt)/[^\s'\"<>]+")
+_QUERY_STR_RE = re.compile(r"\?[^\s'\"<>]+")
+_CREDENTIAL_PARAM_RE = re.compile(
+    r"\b(?:app_id|app_key|api_key|passcode|token)=[^\s&'\"<>]+",
+    re.I,
+)
+
+
+def scrub_sensitive_text(text: str, secrets: tuple[str, ...] = ()) -> str:
+    """Redact secret values (raw + URL-encoded), query strings, and local paths from strings."""
+    cleaned = text
+    for secret in secrets:
+        if secret:
+            for variant in {secret, quote(secret, safe=""), quote_plus(secret)}:
+                if variant:
+                    cleaned = cleaned.replace(variant, "<REDACTED>")
+    cleaned = _QUERY_STR_RE.sub("", cleaned)
+    cleaned = _CREDENTIAL_PARAM_RE.sub("<REDACTED>", cleaned)
+    cleaned = _WIN_PATH_RE.sub("<path>", cleaned)
+    cleaned = _POSIX_PATH_RE.sub("<path>", cleaned)
+    return cleaned
 
 
 def sanitize_url(url: str | None) -> str | None:
