@@ -99,9 +99,11 @@ class Settings(BaseSettings):
 
     # --- Streamlit UI & Deployment Guards ---
     deployed: bool = False
+    allow_public_access: bool = False
     allow_live_jobs: bool = False
     app_max_runs: int = 5
     app_max_total_runs: int = 0  # 0 = unlimited process-wide cap (resets on restart)
+    app_run_cooldown_seconds: int = 20  # per-session pause between runs
     app_passcode: SecretStr | None = None
 
     # --- Storage ---

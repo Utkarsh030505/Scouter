@@ -557,6 +557,12 @@ This log records significant architectural, operational, and scope decisions mad
 - **Alternatives:** Baking `.cache/adzuna/` JSON into git (bloats repo and violates Adzuna raw-payload non-redistribution hygiene) or disabling live search completely (demonstrates only pre-recorded queries).
 - **Reversibility:** High; toggling `ALLOW_LIVE_JOBS="false"` in Streamlit Secrets switches the running deployment back to replay-only without code changes.
 
+#### T-65 — Public access with layered caps, 20s cooldown, and zero-API sample fallback instead of a mandatory passcode
+- **Choice:** Add opt-in `ALLOW_PUBLIC_ACCESS` (default `false`): when `DEPLOYED=true`, `ALLOW_PUBLIC_ACCESS=true`, and `APP_PASSCODE` is empty, the search form is open publicly without a passcode, relying instead on layered controls (`APP_MAX_RUNS`, thread-safe `APP_MAX_TOTAL_RUNS`, 20s per-session `APP_RUN_COOLDOWN_SECONDS`, 500-char request cap, dedicated cloud keys, and secret/path scrubbing). Leaving `ALLOW_PUBLIC_ACCESS=false` still fails closed when no passcode is configured, and setting `APP_PASSCODE` keeps passcode auth active. Whenever `APP_MAX_TOTAL_RUNS` is exhausted or live data is unavailable, the page renders a zero-API-call `Sample results` view (`samples/run_clear/brief.md` + `samples/run_ambiguous/brief.md` badged `Pre-generated sample, not live`).
+- **Why:** Reviewers opening a shared portfolio URL expect one-click access without hunting for a separate passcode, while layered run caps, cooldowns, dedicated keys, and static sample fallback prevent empty-secret accidents and error-only dead ends.
+- **Alternatives:** Keeping `APP_PASSCODE` strictly mandatory (adds friction to shared portfolio links) or letting exhausted demos fail with a plain error box (poor reviewer experience).
+- **Reversibility:** High; clearing `ALLOW_PUBLIC_ACCESS` or setting `APP_PASSCODE` in Streamlit Secrets restores passcode gating immediately.
+
 ## Known Limitations
 
 1. **Sample-dependent LLM relevance:** Classification of adjacent job titles relies on Gemini reading truncated snippets and varies slightly across runs even on identical cached inputs.
@@ -566,4 +572,4 @@ This log records significant architectural, operational, and scope decisions mad
 5. **Demand-side-only outlook:** `HiringOutlook` reflects employer job postings without candidate supply, application volume, or recruiter-response telemetry.
 6. **Approximate offline replay:** When LLM search variants/locations diverge across runs, `--jobs-mode replay` falls back to distinct cached same-country/page files and flags `"Some results were replayed from cache and may not match the requested location"`.
 7. **Single-provider & single-model coupling:** Pipeline execution depends on Adzuna Search API schemas and `gemini-3.5-flash-lite` throttled at `GEMINI_MAX_RPM=12` (so parallel `Send` batches still serialize outbound calls at ~5s intervals).
-8. **Ephemeral `MemorySaver` state:** Interrupted clarification threads live in process memory cleanly during CLI runs and single-process Streamlit sessions, but reset when the Python process restarts; public deployment requires enabling `APP_PASSCODE` and conservative `APP_MAX_RUNS`.
+8. **Ephemeral `MemorySaver` state:** Interrupted clarification threads live in process memory cleanly during CLI runs and single-process Streamlit sessions, but reset when the Python process restarts; public deployment requires enabling `APP_PASSCODE` or explicit `ALLOW_PUBLIC_ACCESS=true` alongside conservative `APP_MAX_RUNS`, `APP_MAX_TOTAL_RUNS`, and `APP_RUN_COOLDOWN_SECONDS`.

@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased] — Public Live Demo Mode, Cooldown & Sample Results View
+
+- **Public Access Policy & Guards (`src/scout/config.py`, `src/scout/ui_helpers.py`, `app.py`, `.env.example`, `.streamlit/secrets.toml.example`):**
+  - Added opt-in `ALLOW_PUBLIC_ACCESS` (default `false`): when `DEPLOYED=true`, `ALLOW_PUBLIC_ACCESS=true`, and `APP_PASSCODE` is empty, the search form opens publicly with no passcode barrier; setting `APP_PASSCODE` keeps the passcode gate active, and leaving `ALLOW_PUBLIC_ACCESS=false` continues refusing runs without a passcode.
+  - Added `APP_RUN_COOLDOWN_SECONDS=20` (`cooldown_remaining_seconds`) enforcing a ~20s pause between per-session runs alongside `APP_MAX_RUNS`, `APP_MAX_TOTAL_RUNS`, 500-char request truncation/`max_chars`, and secret/path scrubbing.
+- **Zero-API `Sample results` View (`src/scout/ui_helpers.py`, `app.py`):**
+  - Added `load_pregenerated_samples()` and `_render_sample_results()` to display committed `samples/run_clear/brief.md` and `samples/run_ambiguous/brief.md` labeled **`Pre-generated sample, not live`** (with zero provider or LLM calls) whenever `APP_MAX_TOTAL_RUNS` is reached, live job data is unavailable, live credentials are missing, or a run error occurs so the UI never shows only an error.
+- **Tests & Docs (`tests/unit/test_deployment_readiness.py`, `README.md`, `docs/DEPLOYMENT.md`, `SECURITY.md`, `TRADEOFFS.md`, `TESTING.md`):**
+  - Added `AppTest` + unit coverage for public mode vs fail-closed default, passcode override, caps/20s cooldown/500-char limit in public mode, zero-call `Sample results` rendering, and sidebar runs-remaining/no-secret checks; updated docs and recorded `T-65`.
+
 ## [1.2.0] — 2026-12-14 Streamlit Community Cloud Live Deployment Readiness (`deploy/streamlit`)
 
 - **Dependencies & Secrets (`requirements.txt`, `.gitignore`, `.streamlit/secrets.toml.example`, `.env.example`, `ui_helpers.py`, `app.py`):**

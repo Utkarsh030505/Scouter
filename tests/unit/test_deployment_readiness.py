@@ -29,8 +29,10 @@ from scout.ui_helpers import (
     apply_deployed_mode_policy,
     bridge_streamlit_secrets,
     build_ui_resources,
+    cooldown_remaining_seconds,
     extract_settings_secrets,
     format_friendly_error,
+    requires_passcode_lockdown,
     set_ui_resource_factory,
     try_claim_total_run,
 )
@@ -46,10 +48,12 @@ def _reset_ui_and_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     set_ui_resource_factory(None)
     for key in (
         "DEPLOYED",
+        "ALLOW_PUBLIC_ACCESS",
         "ALLOW_LIVE_JOBS",
         "APP_PASSCODE",
         "APP_MAX_RUNS",
         "APP_MAX_TOTAL_RUNS",
+        "APP_RUN_COOLDOWN_SECONDS",
         "JOBS_MODE",
         "GEMINI_API_KEY",
         "ADZUNA_APP_ID",
@@ -597,3 +601,248 @@ def test_live_mode_httpx_exceptions_and_logs_scrub_secrets_ids_and_paths(
         assert secret_gemini not in corpus
         assert "C:\\Users" not in corpus
         assert "?app_id" not in corpus
+
+
+def test_public_mode_shows_form_without_passcode_while_default_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(_ROOT)
+    # 1. Default flag (ALLOW_PUBLIC_ACCESS=false) + no APP_PASSCODE still refuses
+    assert requires_passcode_lockdown(Settings(_env_file=None, deployed=True))
+    assert not requires_passcode_lockdown(
+        Settings(_env_file=None, deployed=True, allow_public_access=True)
+    )
+    assert not requires_passcode_lockdown(
+        Settings(
+            _env_file=None,
+            deployed=True,
+            allow_public_access=True,
+            app_passcode="still-set",
+        )
+    )
+
+    at_default = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at_default.secrets["DEPLOYED"] = "true"
+    at_default.secrets["ALLOW_LIVE_JOBS"] = "true"
+    at_default.secrets["JOBS_MODE"] = "live"
+    at_default.secrets["GEMINI_API_KEY"] = "AIzaDefaultLock9"
+    at_default.secrets["ADZUNA_APP_ID"] = "default_id_9"
+    at_default.secrets["ADZUNA_APP_KEY"] = "default_key_9"
+    at_default.run()
+    assert not at_default.exception
+    assert any("requires app_passcode" in e.value.lower() for e in at_default.error)
+    assert not any(b.label == "Run analysis" for b in at_default.button)
+
+    # 2. ALLOW_PUBLIC_ACCESS=true + empty APP_PASSCODE renders open form directly
+    for k in ("DEPLOYED", "ALLOW_PUBLIC_ACCESS", "ALLOW_LIVE_JOBS", "JOBS_MODE", "APP_PASSCODE"):
+        monkeypatch.delenv(k, raising=False)
+    scout_app.clear_ui_cache()
+    at_public = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at_public.secrets["DEPLOYED"] = "true"
+    at_public.secrets["ALLOW_PUBLIC_ACCESS"] = "true"
+    at_public.secrets["ALLOW_LIVE_JOBS"] = "true"
+    at_public.secrets["JOBS_MODE"] = "live"
+    at_public.secrets["APP_PASSCODE"] = ""
+    at_public.secrets["APP_MAX_TOTAL_RUNS"] = "10"
+    at_public.secrets["GEMINI_API_KEY"] = "AIzaPublicSecret99"
+    at_public.secrets["ADZUNA_APP_ID"] = "pub_id_99"
+    at_public.secrets["ADZUNA_APP_KEY"] = "pub_key_99"
+    at_public.run()
+    assert not at_public.exception
+    assert at_public.sidebar.text_input == []
+    run_btn = next(b for b in at_public.button if b.label == "Run analysis")
+    assert not run_btn.disabled
+    sidebar_text = "\n".join(t.value for t in at_public.sidebar.text)
+    assert "Jobs mode: live" in sidebar_text
+    assert "Live data: Adzuna" in sidebar_text
+    assert "Demo runs remaining: 10 / 10" in sidebar_text
+    for secret in ("AIzaPublicSecret99", "pub_id_99", "pub_key_99"):
+        assert secret not in sidebar_text
+
+    # 3. ALLOW_PUBLIC_ACCESS=true with non-empty APP_PASSCODE keeps passcode gate active
+    for k in ("DEPLOYED", "ALLOW_PUBLIC_ACCESS", "ALLOW_LIVE_JOBS", "JOBS_MODE", "APP_PASSCODE"):
+        monkeypatch.delenv(k, raising=False)
+    scout_app.clear_ui_cache()
+    at_guarded = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at_guarded.secrets["DEPLOYED"] = "true"
+    at_guarded.secrets["ALLOW_PUBLIC_ACCESS"] = "true"
+    at_guarded.secrets["APP_PASSCODE"] = "override-pass"
+    at_guarded.secrets["GEMINI_API_KEY"] = "AIzaPublicSecret99"
+    at_guarded.run()
+    assert not any(b.label == "Run analysis" for b in at_guarded.button)
+    next(ti for ti in at_guarded.sidebar.text_input if "passcode" in ti.label.lower()).set_value(
+        "override-pass"
+    ).run()
+    assert any(b.label == "Run analysis" for b in at_guarded.button)
+
+
+def test_public_mode_caps_cooldown_and_input_limit_enforced(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert cooldown_remaining_seconds(None, 100.0, 20) == 0
+    assert cooldown_remaining_seconds(100.0, 100.5, 20) == 20
+    assert cooldown_remaining_seconds(100.0, 119.2, 20) == 1
+    assert cooldown_remaining_seconds(100.0, 120.0, 20) == 0
+
+    now_holder = {"t": 100.0}
+    monkeypatch.setattr(scout_app.time, "monotonic", lambda: now_holder["t"])
+
+    res, gw = _build_fake_ui_resources(app_max_runs=3)
+    res.settings = Settings(
+        _env_file=None,
+        deployed=True,
+        allow_public_access=True,
+        allow_live_jobs=True,
+        jobs_mode="live",
+        app_passcode=None,
+        app_max_runs=3,
+        app_max_total_runs=2,
+        app_run_cooldown_seconds=20,
+        gemini_api_key="AIzaPubCap1",
+        adzuna_app_id="pub_cap_id",
+        adzuna_app_key="pub_cap_key",
+        cache_dir=tmp_path / "pub_cache",
+    )
+    set_ui_resource_factory(lambda: res)
+
+    at = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at.run()
+    assert at.sidebar.text_input == []
+    req_input = at.text_input[0]
+    assert req_input.proto.max_chars == 500
+    req_input.set_value("Software Engineer, Austin")
+    next(b for b in at.button if b.label == "Run analysis").click().run()
+    assert not at.exception
+    calls_after_run1 = gw.total_calls
+    assert calls_after_run1 > 0
+
+    # 5s later: cooldown (15s remaining) disables Run analysis and prevents rapid rerun
+    now_holder["t"] = 105.0
+    at.run()
+    assert any("wait 15s" in info.value.lower() for info in at.info)
+    assert next(b for b in at.button if b.label == "Run analysis").disabled
+    assert gw.total_calls == calls_after_run1
+
+    # After 20s cooldown: Run 2 allowed cleanly, reaching APP_MAX_TOTAL_RUNS=2
+    now_holder["t"] = 121.0
+    at.run()
+    assert not next(b for b in at.button if b.label == "Run analysis").disabled
+    at.text_input[0].set_value("Software Engineer, Austin")
+    next(b for b in at.button if b.label == "Run analysis").click().run()
+    assert not at.exception
+    assert any("Demo runs remaining: 0 / 2" in t.value for t in at.sidebar.text)
+    assert any("this demo has reached its usage limit" in w.value.lower() for w in at.warning)
+    assert next(b for b in at.button if b.label == "Run analysis").disabled
+
+
+def test_sample_results_view_on_cap_and_unavailable_makes_zero_api_calls(
+    tmp_path: Path,
+) -> None:
+    from scout.agent.graph import GraphDeps, build_graph, make_checkpointer
+
+    class _SpyFailingProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def reset_run_state(self) -> None:
+            return None
+
+        def search(self, **kwargs: Any) -> SearchResult:
+            self.calls += 1
+            raise ProviderRateLimited("Adzuna 429 rate limited")
+
+    # 1. Process cap already reached in public mode: sample view renders with 0 provider & LLM calls
+    res_capped, gw_capped = _build_fake_ui_resources(app_max_runs=5)
+    spy_prov_capped = _SpyFailingProvider()
+    res_capped.provider = spy_prov_capped
+    res_capped.total_runs = 1
+    res_capped.settings = Settings(
+        _env_file=None,
+        deployed=True,
+        allow_public_access=True,
+        allow_live_jobs=True,
+        jobs_mode="live",
+        app_passcode=None,
+        app_max_total_runs=1,
+        gemini_api_key="AIzaCapSampleSecret",
+        adzuna_app_id="sample_cap_id",
+        adzuna_app_key="sample_cap_key",
+        cache_dir=tmp_path / "capped_cache",
+    )
+    set_ui_resource_factory(lambda: res_capped)
+
+    at_capped = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at_capped.run()
+    assert not at_capped.exception
+    assert spy_prov_capped.calls == 0
+    assert gw_capped.total_calls == 0
+    assert any(
+        "this demo has reached its usage limit" in w.value.lower() for w in at_capped.warning
+    )
+    sidebar_capped = "\n".join(t.value for t in at_capped.sidebar.text)
+    assert "Demo runs remaining: 0 / 1" in sidebar_capped
+    for secret in ("AIzaCapSampleSecret", "sample_cap_id", "sample_cap_key"):
+        assert secret not in sidebar_capped
+
+    rendered = "\n".join(
+        [m.value for m in at_capped.markdown]
+        + [i.value for i in at_capped.info]
+        + [c.value for c in at_capped.caption]
+    )
+    assert "Sample results" in rendered
+    assert "Pre-generated sample, not live" in rendered
+    assert "Data Analyst — Bangalore" in rendered
+    assert "Software Engineer — Austin, Texas" in rendered
+
+    # 2. Live Adzuna unavailable in public mode shows unavailable error + Sample results view
+    scout_app.clear_ui_cache()
+    res_fail, gw_fail = _build_fake_ui_resources(app_max_runs=5)
+    spy_prov_fail = _SpyFailingProvider()
+    res_fail.provider = spy_prov_fail
+    res_fail.settings = Settings(
+        _env_file=None,
+        deployed=True,
+        allow_public_access=True,
+        allow_live_jobs=True,
+        jobs_mode="live",
+        app_passcode=None,
+        app_max_total_runs=5,
+        gemini_api_key="AIzaFailSampleSecret",
+        adzuna_app_id="fail_id",
+        adzuna_app_key="fail_key",
+        cache_dir=tmp_path / "fail_cache",
+    )
+    res_fail.graph = build_graph(
+        GraphDeps(
+            settings=res_fail.settings,
+            llm_gateway=gw_fail,
+            jobs_provider=spy_prov_fail,
+            call_budget=None,
+        ),
+        checkpointer=make_checkpointer(),
+    )
+    set_ui_resource_factory(lambda: res_fail)
+
+    at_fail = AppTest.from_file(_APP_PATH, default_timeout=30)
+    at_fail.run()
+    at_fail.text_input[0].set_value("Software Engineer, Austin")
+    next(b for b in at_fail.button if b.label == "Run analysis").click().run()
+    assert not at_fail.exception
+    calls_before_sample_rerun = gw_fail.total_calls
+    prov_before_sample_rerun = spy_prov_fail.calls
+    assert any(
+        "Live job data is temporarily unavailable. Please try again later." in e.value
+        for e in at_fail.error
+    )
+    fail_rendered = "\n".join(
+        [m.value for m in at_fail.markdown]
+        + [i.value for i in at_fail.info]
+        + [c.value for c in at_fail.caption]
+    )
+    assert "Sample results" in fail_rendered
+    assert "Pre-generated sample, not live" in fail_rendered
+    assert "Data Analyst — Bangalore" in fail_rendered
+    assert "Software Engineer — Austin, Texas" in fail_rendered
+    at_fail.run()
+    assert gw_fail.total_calls == calls_before_sample_rerun
+    assert spy_prov_fail.calls == prov_before_sample_rerun

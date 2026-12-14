@@ -7,8 +7,8 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 ## Live Demo
 
 - **Hosted UI URL:** `https://<your-app-slug>.streamlit.app` *(placeholder — deploy following [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md))*
-- **Live data on every search:** The hosted deployment runs with `DEPLOYED=true`, `ALLOW_LIVE_JOBS=true`, and `JOBS_MODE=live`, querying **live Adzuna postings** and **Gemini** in real time (falling back cleanly to an optional **`Show demo data`** button backed by `FixtureProvider` only if Adzuna is temporarily rate-limited or unavailable).
-- **Private passcode & usage limits:** Access requires `APP_PASSCODE` shared privately (never committed in the repository), enforced alongside per-session (`APP_MAX_RUNS`, default `5`) and process-wide (`APP_MAX_TOTAL_RUNS`, resetting on app restart/redeploy) run caps. See [SECURITY.md](SECURITY.md) for key-isolation guidelines.
+- **Public live access (no passcode):** Configured with `DEPLOYED=true`, `ALLOW_PUBLIC_ACCESS=true`, `ALLOW_LIVE_JOBS=true`, `JOBS_MODE=live`, and empty `APP_PASSCODE` so reviewers can open and run searches directly with real **Gemini + Adzuna** results (leaving `ALLOW_PUBLIC_ACCESS=false` still fails closed when no passcode is set).
+- **Usage protections & fallback view:** Protected by per-session `APP_MAX_RUNS` (default `5`), process-wide `APP_MAX_TOTAL_RUNS` (resetting whenever Streamlit Community Cloud restarts or sleeps), a ~20s per-session cooldown between searches (`APP_RUN_COOLDOWN_SECONDS=20`), a 500-character request limit, and strict secret/path error scrubbing. Whenever the total cap is exhausted or live data is unavailable, the page displays **`Sample results`** (**`Pre-generated sample, not live`**, 0 API calls). See [SECURITY.md](SECURITY.md) for key-isolation guidelines.
 
 ## Setup
 
@@ -52,8 +52,10 @@ A human-in-the-loop LangGraph agent that turns a hiring request (role, location,
 | `ADZUNA_PROVIDER_RETRIES` | `2` | Retries on transient Adzuna timeouts/`5xx` errors |
 | `APP_MAX_RUNS` | `5` | Maximum runs per Streamlit browser session |
 | `APP_MAX_TOTAL_RUNS` | `0` | Process-wide run limit across sessions until app restart (`0` = unlimited) |
-| `APP_PASSCODE` | unset | Optional constant-time access passcode protecting the Streamlit UI (mandatory when `DEPLOYED=true`) |
-| `DEPLOYED` | `false` | Enables deployed-mode guards (requires `APP_PASSCODE`; forces `JOBS_MODE=replay` unless `ALLOW_LIVE_JOBS=true`; enables demo fallback UX) |
+| `APP_RUN_COOLDOWN_SECONDS` | `20` | Minimum per-session pause between starting consecutive runs (seconds) |
+| `ALLOW_PUBLIC_ACCESS` | `false` | Allows `DEPLOYED=true` access with empty `APP_PASSCODE` (default `false` keeps passcode mandatory) |
+| `APP_PASSCODE` | unset | Optional constant-time access passcode protecting the Streamlit UI |
+| `DEPLOYED` | `false` | Enables deployed-mode guards (passcode or `ALLOW_PUBLIC_ACCESS`; forces `JOBS_MODE=replay` unless `ALLOW_LIVE_JOBS=true`; enables sample/demo fallback UX) |
 | `ALLOW_LIVE_JOBS` | `false` | Opt-in override allowing a `DEPLOYED=true` instance to execute live Adzuna calls (`JOBS_MODE=live`) |
 | `CACHE_DIR` | `.cache` | Directory for Adzuna cache files and call counters |
 | `REVIEW_PLAN` | `false` | Opt-in pause after `plan_search` to approve, edit, or cancel (`--review-plan` / UI checkbox) |
@@ -163,7 +165,7 @@ See [samples/README.md](samples/README.md) for committed sample outputs:
 - [docs/WRITEUP.md](docs/WRITEUP.md) — 1-page architecture, HITL, failure modes, and next steps write-up
 - [docs/INTERVIEW_NOTES.md](docs/INTERVIEW_NOTES.md) — Walkthrough of B1 (UI HITL clarify) and B3 (search-plan review) seams, tests, and trade-offs
 - [ARCHITECTURE.md](ARCHITECTURE.md) — LangGraph design, state schema, routing, and layering
-- [TRADEOFFS.md](TRADEOFFS.md) — Numbered engineering decisions (`T-01`–`T-64`) and Known Limitations
+- [TRADEOFFS.md](TRADEOFFS.md) — Numbered engineering decisions (`T-01`–`T-65`) and Known Limitations
 - [SECURITY.md](SECURITY.md) — Secrets handling, prompt-injection isolation, UI security, and quota protections
 - [TESTING.md](TESTING.md) — Offline unit/graph testing strategy, Section 16 matrix, and opt-in live tests
 - [CHANGELOG.md](CHANGELOG.md) — Phase-by-phase and `v1.0.0`–`v1.2.0` release history

@@ -36,13 +36,17 @@ This guide documents deploying `app.py` in **live mode** (real Gemini + Adzuna r
 Copy from [`.streamlit/secrets.toml.example`](../.streamlit/secrets.toml.example) into **App settings -> Secrets**:
 
 ```toml
-# Deployed-mode safety guards
+# Public live deployment settings
 DEPLOYED = "true"
+ALLOW_PUBLIC_ACCESS = "true"
 ALLOW_LIVE_JOBS = "true"
 JOBS_MODE = "live"
-APP_PASSCODE = "replace-with-strong-passcode"
+APP_PASSCODE = ""
+
+# Usage & rate safeguards (process counters reset on app restart)
 APP_MAX_RUNS = "5"
 APP_MAX_TOTAL_RUNS = "25"
+APP_RUN_COOLDOWN_SECONDS = "20"
 
 # Required API credentials in deployed-live mode (use separate keys from local dev)
 GEMINI_API_KEY = "replace-with-dedicated-gemini-api-key"
@@ -61,6 +65,13 @@ ADZUNA_PROVIDER_RETRIES = "2"
 REVIEW_PLAN = "false"
 ```
 
+| Setting | Purpose in Public Deployed Mode |
+| --- | --- |
+| `DEPLOYED = "true"` | Activates fail-closed deployment guards, cap/cooldown checks, and `Sample results` / demo recovery UX |
+| `ALLOW_PUBLIC_ACCESS = "true"` | Opens the site publicly when `APP_PASSCODE` is empty (default `"false"` keeps refusing without a passcode so missing secrets never expose the app) |
+| `APP_PASSCODE = ""` | Optional; if set non-empty later, passcode gating re-activates immediately even with `ALLOW_PUBLIC_ACCESS = "true"` |
+| `APP_MAX_RUNS`, `APP_MAX_TOTAL_RUNS`, `APP_RUN_COOLDOWN_SECONDS` | Per-session run limit (`5`), process-wide total cap (`25`), and ~20s cooldown between per-session runs |
+
 ### Normal vs Strict Profile (Adzuna Quotas)
 
 | Setting | Normal Profile (Active Key) | Strict Profile (Pending-Activation 25-Call Key) |
@@ -76,12 +87,12 @@ REVIEW_PLAN = "false"
 ## 4. Deployed-Mode Protections, Ephemeral Storage & Fallback UX
 
 When `DEPLOYED = "true"` is configured:
-- **Mandatory passcode gate:** `app.py` refuses to render the search form or run analysis unless `APP_PASSCODE` is set and verified (`hmac.compare_digest`). Share the passcode privately with reviewers/interviewers rather than publishing it in git or README.
-- **Required credentials check:** When `DEPLOYED = "true"`, `ALLOW_LIVE_JOBS = "true"`, and `JOBS_MODE = "live"` are active, `app.py` requires all three of `GEMINI_API_KEY`, `ADZUNA_APP_ID`, and `ADZUNA_APP_KEY`. If any credential is missing, a neutral error appears (never printing key names, secret values, or file paths) and runs stay blocked.
-- **Process-wide and per-session run caps (`APP_MAX_RUNS`, `APP_MAX_TOTAL_RUNS`):** Each browser session is capped at `APP_MAX_RUNS` (default `5`), and the cached process shares a thread-safe `APP_MAX_TOTAL_RUNS` counter (`0` = unlimited). Once reached, the sidebar reads `0 / <cap>`, `"This demo has reached its usage limit"` appears, and no further runs execute.
+- **Public access or fail-closed passcode gate (`ALLOW_PUBLIC_ACCESS`, `APP_PASSCODE`):** With default `ALLOW_PUBLIC_ACCESS = "false"`, missing `APP_PASSCODE` refuses to render the search form (`requires APP_PASSCODE`). Setting `ALLOW_PUBLIC_ACCESS = "true"` with empty `APP_PASSCODE` opens the site publicly with zero passcode barrier; setting any non-empty `APP_PASSCODE` keeps the constant-time passcode gate enforced.
+- **Required credentials check:** When `DEPLOYED = "true"`, `ALLOW_LIVE_JOBS = "true"`, and `JOBS_MODE = "live"` are active, `app.py` requires all three of `GEMINI_API_KEY`, `ADZUNA_APP_ID`, and `ADZUNA_APP_KEY`. If any credential is missing, a neutral error appears (never printing key names, secret values, or file paths) alongside the pre-generated **Sample results** view, and runs stay blocked.
+- **Process-wide, session, cooldown & input caps (`APP_MAX_RUNS`, `APP_MAX_TOTAL_RUNS`, `APP_RUN_COOLDOWN_SECONDS`):** Each browser session enforces `APP_MAX_RUNS` (default `5`), a ~20s pause (`APP_RUN_COOLDOWN_SECONDS = 20`) between searches, a 500-character input limit (`MAX_RAW_REQUEST_CHARS`), and a shared thread-safe `APP_MAX_TOTAL_RUNS` cap (`0` = unlimited). Once `APP_MAX_TOTAL_RUNS` is reached, the sidebar reads `0 / <cap>`, `"This demo has reached its usage limit"` appears, new searches stay disabled, and the **Sample results** view renders committed briefs with **0 API calls**.
 - **Ephemeral filesystem & cap reset caveat:** Community Cloud containers start cleanly with **no `.cache/` directory** and use **ephemeral storage**. Both `AdzunaDiskCache` / `AdzunaCallBudget` and `_record_daily_call` degrade cleanly to in-memory tracking if `.cache/` is absent or unwritable (logging warnings without paths or secrets). **Caveat:** `APP_MAX_TOTAL_RUNS`, `MemorySaver` conversation threads, and `.cache/` reset back to zero whenever the app sleeps, restarts, or redeploys.
 - **Replay safety default:** If `ALLOW_LIVE_JOBS` is omitted or `"false"`, `apply_deployed_mode_policy()` forces `JOBS_MODE = "replay"` and shows a replay banner so live keys cannot be spent unintentionally.
-- **Adzuna failure UX & `"Show demo data"` fallback:** When Adzuna returns a rate-limit/usage error (`429`, `402`, `403`, call cap reached) or all search calls fail, `app.py` shows `"Live job data is temporarily unavailable. Please try again later."` (distinct from `"no results"`, zero tracebacks/keys/paths). Only when `DEPLOYED = "true"` is active, a **`Show demo data`** secondary button reruns cleanly against committed [`FixtureProvider`](../src/scout/infra/jobs/fixture.py) fixtures and banners the result page **`DEMO DATA, not live`**.
+- **Adzuna failure UX, `"Sample results"` & `"Show demo data"` fallback:** When Adzuna returns a rate-limit/usage error (`429`, `402`, `403`, call cap reached) or all search calls fail, `app.py` shows `"Live job data is temporarily unavailable. Please try again later."` (distinct from `"no results"`, zero tracebacks/keys/paths) and renders the committed **Sample results** view (`samples/run_clear/brief.md` + `samples/run_ambiguous/brief.md`, labeled **`Pre-generated sample, not live`** with **0 API calls**) so visitors never hit a dead-end error screen. When total cap is not exhausted, an optional **`Show demo data`** secondary button can also re-run through committed [`FixtureProvider`](../src/scout/infra/jobs/fixture.py) fixtures labeled **`DEMO DATA, not live`**.
 - **Log & error secret scrubbing:** `AdzunaProvider` disables `httpx`/`httpcore` INFO request logging and attaches a redacting log filter alongside `scrub_sensitive_text()` so keys, app IDs, `?app_key=` query strings, and local file paths never surface in UI messages or logs.
 
 ---

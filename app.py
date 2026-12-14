@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 import streamlit as st
 
 from scout.agent.nodes.execute_tool_calls import APPROXIMATE_REPLAY_NOTE
+from scout.agent.prompts import MAX_RAW_REQUEST_CHARS
 from scout.domain.schemas import MarketBrief, SearchPlan
 from scout.runner import (
     DEFAULT_INTERRUPT_KIND,
@@ -26,6 +28,7 @@ from scout.ui_helpers import (
     build_plan_decision_from_inputs,
     build_ui_resources,
     confidence_chip_html,
+    cooldown_remaining_seconds,
     extract_clarify_round_cap_note,
     extract_settings_secrets,
     format_adzuna_quota_text,
@@ -42,10 +45,12 @@ from scout.ui_helpers import (
     is_demo_thread,
     is_thread_in_flight,
     is_total_run_limit_reached,
+    load_pregenerated_samples,
     load_theme_css,
     normalize_thread_id_param,
     prepare_download_payloads,
     release_thread_flight,
+    requires_passcode_lockdown,
     run_demo_fixture_fallback,
     summarize_plan_changes,
     try_claim_total_run,
@@ -85,9 +90,17 @@ def _execute_start(
     raw_request: str,
     *,
     max_total_runs: int = 0,
+    cooldown_seconds: int = 20,
     review_plan: bool | None = None,
 ) -> None:
-    """Start a fresh graph run guarded against duplicate submissions and process caps."""
+    """Start a fresh graph run guarded against duplicate submissions, cooldowns, and caps."""
+    if (
+        cooldown_remaining_seconds(
+            st.session_state.get("last_run_at"), time.monotonic(), cooldown_seconds
+        )
+        > 0
+    ):
+        return
     tid = str(uuid.uuid4())
     if st.session_state.get("is_running") or not acquire_thread_flight(res, tid):
         return
@@ -95,6 +108,7 @@ def _execute_start(
         release_thread_flight(res, tid)
         st.warning("This demo has reached its usage limit")
         return
+    bounded_request = raw_request.strip()[:MAX_RAW_REQUEST_CHARS]
     st.session_state["is_running"] = True
     st.session_state["thread_id"] = tid
     st.query_params["thread_id"] = tid
@@ -113,7 +127,7 @@ def _execute_start(
                 res.provider.reset_run_state()
             outcome = start_run(
                 res.graph,
-                raw_request,
+                bounded_request,
                 thread_id=tid,
                 review_plan=review_plan,
                 on_node_update=_on_update,
@@ -133,6 +147,7 @@ def _execute_start(
             status_box.update(label="Run stopped", state="error", expanded=True)
         finally:
             release_thread_flight(res, tid)
+            st.session_state["last_run_at"] = time.monotonic()
             st.session_state["is_running"] = False
 
 
@@ -172,6 +187,7 @@ def _execute_resume(res: ScoutUIResources, thread_id: str, resume_value: Any) ->
             status_box.update(label="Run stopped", state="error", expanded=True)
         finally:
             release_thread_flight(res, thread_id)
+            st.session_state["last_run_at"] = time.monotonic()
             st.session_state["is_running"] = False
 
 
@@ -411,6 +427,27 @@ def _execute_demo_fallback(res: ScoutUIResources, failed_state: dict[str, Any]) 
             st.session_state["is_running"] = False
 
 
+def _render_sample_results() -> None:
+    """Render committed sample briefs directly from disk with zero provider or LLM calls."""
+    samples = load_pregenerated_samples()
+    if not samples:
+        return
+    st.markdown("## Sample results")
+    st.info(
+        "Pre-generated sample, not live — showing committed sample outputs from "
+        "samples/ (0 API calls)."
+    )
+    tabs = st.tabs([item["label"] for item in samples])
+    for tab, item in zip(tabs, samples, strict=True):
+        with tab:
+            st.caption("Pre-generated sample, not live")
+            with st.container(border=True):
+                if item["questions_markdown"]:
+                    with st.expander("Clarifying Questions Exchanged"):
+                        st.markdown(item["questions_markdown"])
+                st.markdown(item["markdown"])
+
+
 def _render_completed_state(res: ScoutUIResources, cfg: Any, inspection: ThreadInspection) -> None:
     """Render round-cap notes, failures/demo fallback, brief cards, and downloads."""
     state = inspection.state
@@ -443,7 +480,8 @@ def _render_completed_state(res: ScoutUIResources, cfg: Any, inspection: ThreadI
 
     if is_adzuna_unavailable_failure(state, brief):
         st.error("Live job data is temporarily unavailable. Please try again later.")
-        if cfg.deployed:
+        total_exhausted = is_total_run_limit_reached(res, cfg.app_max_total_runs)
+        if cfg.deployed and not total_exhausted and has_deployed_live_credentials(cfg):
             if st.button(
                 "Show demo data",
                 type="secondary",
@@ -452,6 +490,7 @@ def _render_completed_state(res: ScoutUIResources, cfg: Any, inspection: ThreadI
             ):
                 _execute_demo_fallback(res, state)
                 st.rerun()
+        _render_sample_results()
         return
 
     if is_demo:
@@ -499,6 +538,7 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
     st.session_state.setdefault("run_count", 0)
     st.session_state.setdefault("is_running", False)
     st.session_state.setdefault("fallback_error", None)
+    st.session_state.setdefault("last_run_at", None)
 
     bridge_streamlit_secrets(getattr(st, "secrets", None))
     res = _get_resources(resource_factory)
@@ -529,10 +569,10 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
             "(0 live Adzuna API calls)."
         )
 
-    if cfg.deployed and not passcode_configured:
+    if requires_passcode_lockdown(cfg):
         st.error(
-            "Deployed mode requires APP_PASSCODE to be configured before starting analysis. "
-            "Set APP_PASSCODE in Streamlit secrets."
+            "Deployed mode requires APP_PASSCODE to be configured before starting analysis "
+            "(unless ALLOW_PUBLIC_ACCESS=true is explicitly set)."
         )
         st.caption("Job data from [Adzuna](https://www.adzuna.com)")
         return
@@ -569,13 +609,30 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
     is_awaiting_input = inspection.phase in {"awaiting_clarification", "awaiting_plan_review"}
     limit_reached = int(st.session_state["run_count"]) >= cfg.app_max_runs
     total_limit_reached = is_total_run_limit_reached(res, cfg.app_max_total_runs)
+    cooldown_rem = cooldown_remaining_seconds(
+        st.session_state.get("last_run_at"),
+        time.monotonic(),
+        cfg.app_run_cooldown_seconds,
+    )
     if total_limit_reached:
         st.warning("This demo has reached its usage limit")
+    elif (
+        cooldown_rem > 0
+        and not limit_reached
+        and not missing_live_creds
+        and not is_running
+        and not is_awaiting_input
+    ):
+        st.info(
+            f"Please wait {cooldown_rem}s before starting another search "
+            f"({cfg.app_run_cooldown_seconds}s per-session pause)."
+        )
 
     with st.form("scout_request_form"):
         raw_request = st.text_input(
             "Role and location",
             placeholder="e.g. Data Analyst, Bangalore or Engineer, Texas",
+            max_chars=MAX_RAW_REQUEST_CHARS,
         )
         review_plan_enabled = st.checkbox(
             "Review search plan before fetching",
@@ -590,6 +647,7 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
                 or missing_live_creds
                 or limit_reached
                 or total_limit_reached
+                or cooldown_rem > 0
                 or is_running
             ),
         )
@@ -605,11 +663,14 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
             st.warning("This demo has reached its usage limit")
         elif limit_reached:
             st.warning("Session run limit reached.")
+        elif cooldown_rem > 0:
+            st.info(f"Please wait {cooldown_rem}s before starting another search.")
         else:
             _execute_start(
                 res,
                 raw_request.strip(),
                 max_total_runs=cfg.app_max_total_runs,
+                cooldown_seconds=cfg.app_run_cooldown_seconds,
                 review_plan=review_plan_enabled,
             )
             st.rerun()
@@ -630,12 +691,15 @@ def main(resource_factory: Callable[[], ScoutUIResources] | None = None) -> None
             else str(fallback_for_thread)
         )
         st.error(err_text)
+        _render_sample_results()
     elif is_awaiting_input:
         dispatch_ui_interrupt(res, inspection)
     elif inspection.phase == "running":
         st.info("Analysis is currently running for this thread.")
     elif inspection.phase == "done":
         _render_completed_state(res, cfg, inspection)
+    elif total_limit_reached or missing_live_creds or limit_reached:
+        _render_sample_results()
     st.caption("Job data from [Adzuna](https://www.adzuna.com)")
 
 

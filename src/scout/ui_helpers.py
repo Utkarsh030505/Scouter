@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import math
 import os
 import re
 import threading
@@ -45,6 +46,7 @@ _CONFIDENCE_CHIPS: dict[ConfidenceLevel, str] = {
     "Low": '<span class="scout-chip scout-chip-low">Low confidence</span>',
 }
 _DEFAULT_CSS_PATH = Path(__file__).resolve().parents[2] / "assets" / "theme.css"
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def load_theme_css(path: Path | None = None) -> str:
@@ -252,7 +254,10 @@ def bridge_streamlit_secrets(
         return 0
     populated = 0
     for key in keys:
-        if not isinstance(key, str) or not key.strip() or key in target:
+        if not isinstance(key, str) or not key.strip():
+            continue
+        existing = target.get(key)
+        if existing is not None and str(existing).strip():
             continue
         try:
             val = secrets[key]
@@ -277,6 +282,56 @@ def apply_deployed_mode_policy(settings: Settings) -> Settings:
 def has_configured_passcode(settings: Settings) -> bool:
     """Return True only when a non-empty `APP_PASSCODE` is configured."""
     return bool(settings.app_passcode and settings.app_passcode.get_secret_value().strip())
+
+
+def requires_passcode_lockdown(settings: Settings) -> bool:
+    """Refuse deployed startup without APP_PASSCODE unless ALLOW_PUBLIC_ACCESS=true."""
+    if not settings.deployed:
+        return False
+    return not has_configured_passcode(settings) and not settings.allow_public_access
+
+
+def cooldown_remaining_seconds(last_run_at: float | None, now: float, cooldown_seconds: int) -> int:
+    """Return whole seconds remaining before the next per-session run is permitted."""
+    cooldown = max(0, int(cooldown_seconds))
+    if last_run_at is None or cooldown <= 0:
+        return 0
+    elapsed = float(now) - float(last_run_at)
+    if elapsed < 0 or elapsed >= cooldown:
+        return 0
+    return max(1, math.ceil(cooldown - elapsed))
+
+
+def load_pregenerated_samples(repo_root: Path | None = None) -> list[dict[str, str]]:
+    """Load committed Markdown samples locally without making any provider or LLM calls."""
+    root = repo_root or _REPO_ROOT
+    specs = [
+        (
+            "Data Analyst — Bangalore",
+            root / "samples" / "run_clear" / "brief.md",
+            None,
+        ),
+        (
+            "Software Engineer — Austin, Texas",
+            root / "samples" / "run_ambiguous" / "brief.md",
+            root / "samples" / "run_ambiguous" / "questions.md",
+        ),
+    ]
+    loaded: list[dict[str, str]] = []
+    for label, brief_path, questions_path in specs:
+        if not brief_path.is_file():
+            continue
+        questions_md = ""
+        if questions_path is not None and questions_path.is_file():
+            questions_md = questions_path.read_text(encoding="utf-8")
+        loaded.append(
+            {
+                "label": label,
+                "markdown": brief_path.read_text(encoding="utf-8"),
+                "questions_markdown": questions_md,
+            }
+        )
+    return loaded
 
 
 def has_deployed_live_credentials(settings: Settings) -> bool:

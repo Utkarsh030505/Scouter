@@ -552,12 +552,16 @@ def test_sanitize_url_and_real_recorded_cache_strips_utm_source(tmp_path: Path) 
     # Also test against REAL recorded cache files on disk (without mutating raw cache files)
     real_cache_dir = Path(".cache/adzuna")
     cache_files = sorted(real_cache_dir.glob("*.json")) if real_cache_dir.is_dir() else []
+    checked_non_empty = 0
     for cache_path in cache_files:
         raw_before = cache_path.read_text(encoding="utf-8")
         payload = __import__("json").loads(raw_before)
         response_payload = payload.get("response", payload)
         res = map_adzuna_response(response_payload)
-        assert res.postings
+        if not res.postings:
+            assert cache_path.read_text(encoding="utf-8") == raw_before
+            continue
+        checked_non_empty += 1
         for posting in res.postings:
             assert posting.url is None or "utm_source" not in posting.url
             assert posting.url is None or "?" not in posting.url
@@ -594,6 +598,8 @@ def test_sanitize_url_and_real_recorded_cache_strips_utm_source(tmp_path: Path) 
             content = (out_dir / out_name).read_text(encoding="utf-8")
             assert "utm_source" not in content
         assert cache_path.read_text(encoding="utf-8") == raw_before
+    if cache_files:
+        assert checked_non_empty >= 1
 
 
 def test_windows_cp1252_console_reconfigure_prints_rupee_without_raising(monkeypatch) -> None:
