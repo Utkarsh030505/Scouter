@@ -535,7 +535,7 @@ This log records significant architectural, operational, and scope decisions mad
 - **Alternatives:** Raising a hard error on over-cap `target_postings` (unnecessarily interrupts users who simply aimed higher than `API_CALLS_PER_ATTEMPT * 50` allows).
 - **Reversibility:** High; centralized in `validate_and_apply_plan_edit` (`src/scout/agent/nodes/review_plan.py`).
 
-### Deployment Readiness (`deploy/streamlit`) — Streamlit Community Cloud
+### `v1.2.0` — Streamlit Community Cloud Live Deployment Readiness (merged from `deploy/streamlit`)
 
 #### T-61 — Target Streamlit Community Cloud over Render / self-managed containers
 - **Choice:** Ship `requirements.txt`, `.streamlit/secrets.toml.example`, `bridge_streamlit_secrets`, and `DEPLOYED=true` guards targeting Streamlit Community Cloud (`share.streamlit.io`) rather than maintaining a Dockerfile and Render/Fly web-service definition.

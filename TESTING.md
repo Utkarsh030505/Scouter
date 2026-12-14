@@ -1,6 +1,6 @@
 # Testing Strategy
 
-> **Status:** `v1.1.0-dev` (`deploy/streamlit` complete — 131 offline unit, graph, Section 16 edge-case, UI contrast/AST, `AppTest` HITL, B3 plan-review, and Streamlit Cloud live deployment guard tests passing; `0` live calls in default `pytest`).
+> **Status:** `v1.2.0` (`main` — 131 offline unit, graph, Section 16 edge-case, UI contrast/AST, `AppTest` HITL, B3 plan-review, and Streamlit Cloud live deployment guard tests passing; `0` live calls in default `pytest`).
 
 ## Test Pyramid
 

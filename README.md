@@ -2,7 +2,7 @@
 
 A human-in-the-loop LangGraph agent that turns a hiring request (role, location, optional details) into an evidence-backed market brief (JSON, Markdown, and Streamlit UI).
 
-> **Status:** `v1.1.0-dev` (`deploy/streamlit`: Streamlit Community Cloud deployment readiness on `main` `v1.1.0`) — CLI (`cli.py`), LangGraph HITL pipeline (`scout.agent`) with checkpointer-driven clarify & opt-in search plan review, Streamlit UI (`app.py`), Section 16 edge-case hardening, recorded samples (`samples/`), and technical docs ([docs/WRITEUP.md](docs/WRITEUP.md), [docs/INTERVIEW_NOTES.md](docs/INTERVIEW_NOTES.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+> **Status:** `v1.2.0` (`main` — Streamlit Community Cloud live deployment ready, building on `v1.1.0` B1/B3 HITL and `v1.0.0`) — CLI (`cli.py`), LangGraph HITL pipeline (`scout.agent`) with checkpointer-driven clarify & opt-in search plan review, Streamlit UI (`app.py`), Section 16 edge-case hardening, recorded samples (`samples/`), and technical docs ([docs/WRITEUP.md](docs/WRITEUP.md), [docs/INTERVIEW_NOTES.md](docs/INTERVIEW_NOTES.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
 ## Live Demo
 
@@ -166,7 +166,7 @@ See [samples/README.md](samples/README.md) for committed sample outputs:
 - [TRADEOFFS.md](TRADEOFFS.md) — Numbered engineering decisions (`T-01`–`T-64`) and Known Limitations
 - [SECURITY.md](SECURITY.md) — Secrets handling, prompt-injection isolation, UI security, and quota protections
 - [TESTING.md](TESTING.md) — Offline unit/graph testing strategy, Section 16 matrix, and opt-in live tests
-- [CHANGELOG.md](CHANGELOG.md) — Phase-by-phase and `v1.0.0` release history
+- [CHANGELOG.md](CHANGELOG.md) — Phase-by-phase and `v1.0.0`–`v1.2.0` release history
 
 ## Attribution
 

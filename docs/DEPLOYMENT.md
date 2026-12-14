@@ -18,7 +18,7 @@ This guide documents deploying `app.py` in **live mode** (real Gemini + Adzuna r
 2. Sign in to `https://share.streamlit.io` and click **Create app** -> **Yup, I have an app**.
 3. Fill in the deployment fields:
    - **Repository:** `<your-github-owner>/Scouter`
-   - **Branch:** `main` (or the release branch you intend to serve)
+   - **Branch:** `main` (release `v1.2.0`+, or the release branch you intend to serve)
    - **Main file path:** `app.py`
    - **App URL (optional):** choose a clean public subdomain (`https://<your-app-slug>.streamlit.app`)
 4. Open **Advanced settings...** and configure:

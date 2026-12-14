@@ -1,6 +1,6 @@
 # Security & Data Handling
 
-> **Status:** `v1.1.0-dev` (secrets protection, intake sanitization & length limits, untrusted edited search-plan validation/isolation, prompt-injection isolation, URL tracking-query stripping, static-only UI HTML allowlist, tool validation, key redaction, quota controls, and third-party license/ToS attribution).
+> **Status:** `v1.2.0` (`main` — secrets protection, intake sanitization & length limits, untrusted edited search-plan validation/isolation, prompt-injection isolation, URL tracking-query stripping, static-only UI HTML allowlist, tool validation, key/ID/path log & UI scrubbing, live quota/passcode controls, and third-party license/ToS attribution).
 
 ## 1. Secrets Management
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] — Streamlit Community Cloud Live Deployment Readiness (`deploy/streamlit`)
+## [1.2.0] — 2026-12-14 Streamlit Community Cloud Live Deployment Readiness (`deploy/streamlit`)
 
 - **Dependencies & Secrets (`requirements.txt`, `.gitignore`, `.streamlit/secrets.toml.example`, `.env.example`, `ui_helpers.py`, `app.py`):**
   - Added root [`requirements.txt`](requirements.txt) pinned identically to `pyproject.toml` runtime + `[ui]` dependencies plus `-e .`.
@@ -67,7 +67,7 @@
 
 All notable changes to Talent Market Scout are documented by build phase.
 
-## [Unreleased]
+## Pre-v1.0.0 Build History (Phases 0–4b)
 
 ### Phase 4b — Brief quality, formatting, evidence accuracy, and config alignment
 - Added pure display formatters (`src/scout/domain/formatting.py`) and updated `build_write_brief_messages` + `render.py` so neither the LLM prompt JSON nor rendered Markdown prints raw decimals/floats (`0.3137` -> `31%`, `9.3` -> `9 days`, INR as `₹12.75 lakh (INR 1,275,000)`, other currencies with thousand separators, clean non-additive query labels `"Data Analyst: 213; Business Analyst: 506 (keyword matches in the last 30 days, upper bound, do not add them together)"`).

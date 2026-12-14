@@ -1,5 +1,7 @@
 # Talent Market Scout — Technical Write-Up
 
+> *Core `v1.0.0` technical write-up. Subsequent releases added end-to-end UI HITL & opt-in search plan review (`v1.1.0`, see [INTERVIEW_NOTES.md](INTERVIEW_NOTES.md)) and live Streamlit Community Cloud deployment readiness (`v1.2.0`, see [DEPLOYMENT.md](DEPLOYMENT.md)).*
+
 **Talent Market Scout** is a human-in-the-loop LangGraph application that converts a free-form hiring request (`"Data Analyst, Bangalore"`, `"Engineer, Texas"`) into an evidence-backed JSON + Markdown market brief grounded in live or cached Adzuna job postings.
 
 ## 1. Architecture (`StateGraph` & Strict Layering)
